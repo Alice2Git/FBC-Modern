@@ -15,7 +15,7 @@ dreptul lui, pe linux-x86_64, cu toolchain-ul `toolchains/fbc-modern-linux` de l
 | 6 | `end iif( ... )` dă „Illegal END” | foarte mică | **reparat** în sursă și în compilatoarele Windows; `fbc` Linux nereconstruit încă |
 | 7 | test instabil `chrono/clocks.bas:227` | test, nu compilator | nereparat |
 | 8 | gas64 Linux: structuri întoarse în registre stocate greșit | **mare** | **reparat** (PR #2) |
-| 9 | `-mt`: lacătul global de șiruri serializează toate firele | **mare** (performanță) | **reparat** în sursă (ramura `rtlib-strlock-per-thread`); bibliotecile din toolchain neînlocuite încă |
+| 9 | `-mt`: lacătul global de șiruri serializează toate firele | **mare** (performanță) | **reparat** în sursă și în `libfbmt.a` Windows; Linux nereconstruit încă |
 
 Nu sunt bug-uri, dar merită știute: `ThreadDetach` cere `#include "fbthread.bi"`; `command()` e gol
 într-un constructor de modul; un parametru nu poate avea același nume ca o metodă sau ca o procedură
