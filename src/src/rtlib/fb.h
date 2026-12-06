@@ -29,7 +29,8 @@
    A two-byte key code will be returned by GET on SCRN: or INKEY$. */
 #define FB_EXT_CHAR           ((char)255)
 
-/* Maximum number of temporary string descriptors. */
+/* Maximum number of temporary string descriptors (per thread in the
+   thread-safe rtlib, see FB_STR_TMPDESC_PER_THREAD). */
 #define FB_STR_TMPDESCRIPTORS 256
 
 /* Maximum number of array dimensions. */
@@ -135,12 +136,21 @@
 	FBCALL void fb_MathUnlock( void );
 	FBCALL void fb_ProfileLock( void );
 	FBCALL void fb_ProfileUnlock( void );
-	/* NOTE: if both locks are acquired, FB_LOCK() must be called before
-           FB_STRLOCK() in order to avoid deadlocking */
 	#define FB_LOCK()      fb_Lock()
 	#define FB_UNLOCK()    fb_Unlock()
-	#define FB_STRLOCK()   fb_StrLock()
-	#define FB_STRUNLOCK() fb_StrUnlock()
+	/* The string lock used to be one process-wide lock taken by nearly every
+	   string operation (assign, mid, concat, compare, trim, ...), which
+	   serialized all threads doing any string work at all. The only global
+	   state it ever guarded was the two temp descriptor pools (str_core.c,
+	   ustr_core.c); everything else those functions touch belongs to the
+	   caller, and a string shared between threads must be synchronized by
+	   the program, as always. The pools are now per thread (TLS, see
+	   FB_STR_TMPDESC_PER_THREAD), so the lock has nothing left to protect
+	   and the macros expand to nothing. fb_StrLock()/fb_StrUnlock() stay
+	   exported for binary compatibility but the rtlib no longer calls them. */
+	#define FB_STR_TMPDESC_PER_THREAD 1
+	#define FB_STRLOCK()
+	#define FB_STRUNLOCK()
 	/* FIXME: consistent locking order of FB_LOCK and FB_GRAPHICS_LOCK is
            required. See bug #885 */
 	#define FB_GRAPHICS_LOCK()   fb_GraphicsLock()

@@ -15,6 +15,7 @@ dreptul lui, pe linux-x86_64, cu toolchain-ul `toolchains/fbc-modern-linux` de l
 | 6 | `end iif( ... )` dă „Illegal END” | foarte mică | **reparat** în sursă și în compilatoarele Windows; `fbc` Linux nereconstruit încă |
 | 7 | test instabil `chrono/clocks.bas:227` | test, nu compilator | nereparat |
 | 8 | gas64 Linux: structuri întoarse în registre stocate greșit | **mare** | **reparat** (PR #2) |
+| 9 | `-mt`: lacătul global de șiruri serializează toate firele | **mare** (performanță) | **reparat** în sursă (ramura `rtlib-strlock-per-thread`); bibliotecile din toolchain neînlocuite încă |
 
 Nu sunt bug-uri, dar merită știute: `ThreadDetach` cere `#include "fbthread.bi"`; `command()` e gol
 într-un constructor de modul; un parametru nu poate avea același nume ca o metodă sau ca o procedură
@@ -160,3 +161,35 @@ Reparat în PR #2 (`1513fa3`, integrat în `lambda-fixes`): orice program cu `fb
 compilatorul sub `-gen gas64`; structurile de 1–8 octeți suprascriau stiva apelantului; o funcție cu mai
 multe `return Apel( )` întorcea rezultatul greșit. Test de regresie: `src/tests/functions/udt-result-regs.bas`.
 Windows nu era afectat.
+
+## 9. (reparat) `-mt`: lacătul global de șiruri serializa toate firele
+
+**Ce se întâmpla.** În runtime-ul cu fire (`libfbmt`, adică orice program compilat cu `-mt` sau care
+folosește `ThreadCreate`), aproape orice operație cu `string` / `ustring` (atribuirea, `mid`, `left`,
+`right`, `&`, comparația, `ucase`, `instr`, trim-urile, descriptorii temporari) lua **un singur lacăt pe
+proces**, `FB_STRLOCK()` (`EnterCriticalSection` pe Windows, `pthread_mutex_lock` pe Unix). Firele care
+lucrau fiecare pe șirurile lui mergeau, de fapt, pe rând. 8 milioane de operații `mid` / atribuire /
+`len`, împărțite pe n fire: 1,10 s pe un fir, 16,4 s pe 16 fire. Bibliotecile NPS (citirea
+completă a unui proiect) nu scalau peste 2–4 fire din cauza asta.
+
+**Ce păzea lacătul.** Doar cele două pool-uri globale de descriptori temporari: `tmpdsList` /
+`fb_tmpdsTB` (`str_core.c`) și `utmpdsList` / `fb_utmpdsTB` (`ustr_core.c`), câte 256 de intrări. Tot
+restul (datele șirurilor, `malloc` / `free`) ține de apelant sau e deja sigur pe fire.
+
+**Reparația.** Un descriptor temporar se naște și moare în aceeași expresie, deci pe același fir. Cu
+`ENABLE_MT` fiecare fir are acum pool-urile lui, în TLS (`FB_TLSKEY_STRTMP`, `FB_TLSKEY_USTRTMP`,
+alocate la primul temporar al firului, eliberate la ieșirea lui), iar `FB_STRLOCK()` /
+`FB_STRUNLOCK()` nu mai fac nimic. Verificarea „e descriptor temporar?” compară adresa cu tabelul
+firului curent. `libfb` (fără `-mt`) păstrează pool-ul static, neschimbat; DOS și Xbox nu aveau
+lacăt nici înainte și nu se schimbă.
+
+**De știut.** Un `string` folosit din mai multe fire trebuie sincronizat de program (mutex), ca
+înainte. Lacătul global făcea, din întâmplare, ca o singură atribuire sau citire a unui șir comun să
+nu se suprapună cu alta. Codul care se baza pe asta (fără mutex) era deja greșit, dar acum poate
+crăpa în loc să meargă. Un fir care nu e creat de FB (`CreateThread`, callback dintr-o bibliotecă C)
+își primește pool-urile la fel, dar nu le eliberează la ieșire (cam 10 KB pe fir și tip de șir), ca
+și celelalte contexte TLS ale runtime-ului.
+
+Test de regresie: `src/tests/threads/string-temps-mt.bas` (12 fire × 3000 de iterații cu temporare
+`string` și `ustring`, verificate octet cu octet, de 8 ori cu fire noi). Cu pool-ul global fără lacăt
+(control negativ), testul pică la fiecare rulare.

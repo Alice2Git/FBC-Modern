@@ -31,6 +31,9 @@ end extern
 extern "rtlib"
 	declare sub fbLock alias "fb_Lock" ()
 	declare sub fbUnlock alias "fb_Unlock" ()
+	'' NOTE: the rtlib's own string operations no longer take this lock (the
+	'' temp descriptor pools are per thread); it still works as a lock, but it
+	'' only excludes other callers of fbStrLock, not the rtlib.
 	declare sub fbStrLock alias "fb_StrLock" ()
 	declare sub fbStrUnlock alias "fb_StrUnlock" ()
 	declare sub fbGraphicsLock alias "fb_GraphicsLock" ()

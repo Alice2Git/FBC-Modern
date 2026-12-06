@@ -12,22 +12,55 @@
 #include <stddef.h>
 
 /**********
-** temp string descriptors (string lock is assumed to be held in the thread-safe rlib version)
+** temp string descriptors
+**
+** A temp descriptor is created and consumed inside one expression, so it never
+** leaves the thread that created it. In the thread-safe rtlib each thread
+** therefore gets its own pool, kept in TLS and allocated on the thread's first
+** temp descriptor; no lock is needed and threads doing string work no longer
+** serialize on one global lock. "Is this a temp descriptor?" is a range check
+** against the calling thread's own table. The single-threaded rtlib keeps the
+** one static pool exactly as before.
 **********/
+
+#ifdef FB_STR_TMPDESC_PER_THREAD
+
+typedef struct _FB_STRTMPCTX {
+	FB_LIST         list;
+	FB_STR_TMPDESC  tb[FB_STR_TMPDESCRIPTORS];
+} FB_STRTMPCTX;
+
+#else
 
 static FB_LIST tmpdsList = { 0, NULL, NULL, NULL };
 
 static FB_STR_TMPDESC fb_tmpdsTB[FB_STR_TMPDESCRIPTORS];
 
+#endif
+
 FBCALL FBSTRING *fb_hStrAllocTempDesc( void )
 {
 	FB_STR_TMPDESC *dsc;
+	FB_LIST *list;
+	FB_STR_TMPDESC *tb;
 
-	if( (tmpdsList.fhead == NULL) && (tmpdsList.head == NULL) )
-		fb_hListInit( &tmpdsList, fb_tmpdsTB,
+#ifdef FB_STR_TMPDESC_PER_THREAD
+	FB_STRTMPCTX *ctx = (FB_STRTMPCTX *)fb_TlsGetCtx( FB_TLSKEY_STRTMP,
+	                                                  sizeof( FB_STRTMPCTX ), NULL );
+	if( ctx == NULL )
+		return NULL;
+	list = &ctx->list;
+	tb = ctx->tb;
+#else
+	list = &tmpdsList;
+	tb = fb_tmpdsTB;
+#endif
+
+	if( (list->fhead == NULL) && (list->head == NULL) )
+		fb_hListInit( list, tb,
 		              sizeof(FB_STR_TMPDESC), FB_STR_TMPDESCRIPTORS );
 
-	dsc = (FB_STR_TMPDESC *)fb_hListAllocElem( &tmpdsList );
+	dsc = (FB_STR_TMPDESC *)fb_hListAllocElem( list );
 	if( dsc == NULL )
 		return NULL;
 
@@ -39,9 +72,9 @@ FBCALL FBSTRING *fb_hStrAllocTempDesc( void )
 	return &dsc->desc;
 }
 
-static void fb_hStrFreeTmpDesc( FB_STR_TMPDESC *dsc )
+static void fb_hStrFreeTmpDesc( FB_LIST *list, FB_STR_TMPDESC *dsc )
 {
-	fb_hListFreeElem( &tmpdsList,  &dsc->elem );
+	fb_hListFreeElem( list,  &dsc->elem );
 
 	/*  */
 	dsc->desc.data = NULL;
@@ -53,13 +86,27 @@ FBCALL int fb_hStrDelTempDesc( FBSTRING *str )
 {
 	FB_STR_TMPDESC *item =
 	    (FB_STR_TMPDESC*) ( (char*)str - offsetof( FB_STR_TMPDESC, desc ) );
+	FB_LIST *list;
+	FB_STR_TMPDESC *tb;
 
-	/* is this really a temp descriptor? */
-	if( (item < fb_tmpdsTB+0) ||
-		(item > fb_tmpdsTB+FB_STR_TMPDESCRIPTORS-1) )
+#ifdef FB_STR_TMPDESC_PER_THREAD
+	/* peek, don't allocate: a thread without a pool owns no temp descriptor */
+	FB_STRTMPCTX *ctx = (FB_STRTMPCTX *)fb_TlsPeekCtx( FB_TLSKEY_STRTMP );
+	if( ctx == NULL )
+		return -1;
+	list = &ctx->list;
+	tb = ctx->tb;
+#else
+	list = &tmpdsList;
+	tb = fb_tmpdsTB;
+#endif
+
+	/* is this really a temp descriptor (of this thread)? */
+	if( (item < tb+0) ||
+		(item > tb+FB_STR_TMPDESCRIPTORS-1) )
 		return -1;
 
-	fb_hStrFreeTmpDesc( item );
+	fb_hStrFreeTmpDesc( list, item );
 	return 0;
 }
 
