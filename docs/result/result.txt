@@ -213,13 +213,15 @@ instantiation fails with a misleading
 
     error 14: Expected identifier, found 'E'
 
-The same collision bites CALLERS, and much more sharply: a variable named 'e'
-anywhere in scope at the point Result is instantiated breaks that instantiation
-with the same error. This is a defect in the generics implementation, not a
-property of Result -- the type parameter is being resolved against the
-instantiation site's scope -- and it applies to 't' and Array( of T ) and every
-other shipped generic equally. Until it is fixed, avoid single-letter variables
-named after a type parameter near a generic instantiation.
+This binds only the AUTHOR of a generic: inside the type, a member named like a
+type parameter hides it, so neither 'e' nor 'E' can be used for a field of
+Result( of T, E ).
+
+Callers are NOT affected. A variable, parameter or local named 'e' (or 't') in
+scope where Result is instantiated used to break that instantiation with the
+same error; that was a defect in the generics implementation, fixed in e7a6830
+and pinned by src/tests/generics/typeparam-shadowing.bas. Name your variables
+freely.
 
 Source: src/inc/fb/result.bi
 
