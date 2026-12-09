@@ -16,6 +16,7 @@ dreptul lui, pe linux-x86_64, cu toolchain-ul `toolchains/fbc-modern-linux` de l
 | 7 | test instabil `chrono/clocks.bas:227` | test, nu compilator | nereparat |
 | 8 | gas64 Linux: structuri întoarse în registre stocate greșit | **mare** | **reparat** (PR #2) |
 | 9 | `-mt`: lacătul global de șiruri serializează toate firele | **mare** (performanță) | **reparat** în sursă și în `libfbmt.a` Windows; Linux nereconstruit încă |
+| 10 | `-gen gcc`: `not` pe un `boolean` **const** dă NOT pe biți (`not true` = `true`) | **mare** (date greșite, fără avertisment) | nereparat; ocolit cu `(x = false)` |
 
 Nu sunt bug-uri, dar merită știute: `ThreadDetach` cere `#include "fbthread.bi"`; `command()` e gol
 într-un constructor de modul; un parametru nu poate avea același nume ca o metodă sau ca o procedură
@@ -193,3 +194,44 @@ crăpa în loc să meargă. Un fir care nu e creat de FB (`CreateThread`, callba
 Test de regresie: `src/tests/threads/string-temps-mt.bas` (12 fire × 3000 de iterații cu temporare
 `string` și `ustring`, verificate octet cu octet, de 8 ori cu fire noi). Cu pool-ul global fără lacăt
 (control negativ), testul pică la fiecare rulare.
+
+## 10. `-gen gcc`: `not` pe un `boolean` const dă NOT pe biți
+
+Găsit în decembrie 2026 în View3DKit (`Scene.InvertSelection`), reprodus cu
+`toolchains/fbc-modern-windows` de la `a4889cb`: `fbc64 -gen gcc` (cu și fără `-O 2`, cu și fără
+`-exx`) și `fbc32 -gen gcc` greșesc; `-gen gas64` și `fbc32 -gen gas` sunt corecte.
+
+**Ce se întâmplă.** Când operandul lui `not` e un `boolean` cu tipul **const** (o variabilă
+`const boolean`, un câmp citit printr-un pointer `const T ptr` sau printr-un `byref as const T`, de
+exemplu `operator []` const al unui container), backend-ul C emite NOT pe biți: `~x`. Booleanul e
+ținut ca 0 / 1, deci `~1` = −2, adică tot `true`. `not true` dă `true`, fără eroare și fără
+avertisment.
+
+```basic
+type Obj
+	as long a
+	as boolean Selected
+end type
+dim as Obj o
+o.Selected = true
+dim as Obj ptr p = @o
+dim as const Obj ptr cp = @o
+dim as const boolean cb = true
+print "ptr: "; not p->Selected; "  const ptr: "; not cp->Selected; "  const boolean: "; not cb
+```
+
+- `fbc64 -gen gcc` → `ptr: false  const ptr: true  const boolean: true` (corect: toate `false`).
+- C-ul generat: `(boolean)(*(boolean*)((uint8*)P$0 + 4ll) == 0ll)` pentru pointerul obișnuit, dar
+  `(boolean)~(*(boolean*)((uint8*)CP$0 + 4ll))` și `(boolean)~CB$0` pentru cele const.
+
+**Cauza (probabilă).** `ir-hlc.bas`, `_emitUop`: NOT-ul boolean e tratat (ca `expr == 0`) doar dacă
+`vr->dtype = FB_DATATYPE_BOOLEAN`, comparat exact; un tip const are și bitul de const, deci condiția
+nu se potrivește și se ajunge la `exprNewUOP( AST_OP_NOT, ... )` = `~`.
+
+**Reparație probabilă.** În `_emitUop`, `typeGetDtAndPtrOnly( vr->dtype ) = FB_DATATYPE_BOOLEAN`
+(sau `typeGetDtOnly`) în loc de comparația exactă. De verificat și celelalte locuri din `ir-hlc.bas`
+care compară `dtype` cu `FB_DATATYPE_BOOLEAN` exact (de exemplu `EQV` / `IMP` din `_emitBop`). Test de
+regresie: programul de mai sus, cu `not` pe const boolean, câmp prin pointer const și prin
+`byref as const`, pe `-gen gcc`.
+
+**Ocolire.** `(x = false)` în loc de `not x` (View3DKit `b06ebbf`).
