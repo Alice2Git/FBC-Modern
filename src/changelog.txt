@@ -170,8 +170,23 @@ Version 1.20.0
   (use TryGet or Contains to read); copy and assignment are DEEP for all four.
   A user type becomes a Map key or Set element by overloading HashOf, see
   'inc/fb/hash.bi'.
+- MUST_USE on a TYPE or UNION header ('type T [alias][extends][field] must_use'):
+  a statement that calls a function returning that type BYVAL and drops the
+  value gets warning 55, 'Result of a MUST_USE type discarded', naming the
+  function. FB.Result and FB.Optional are now declared MUST_USE, so ignoring
+  one is no longer silent. MUST_USE is matched by its text, not reserved, so
+  'must_use' stays a legal identifier; it is not inherited through EXTENDS.
 
 [fixed]
+- a BOOLEAN whose type carried the CONST bit (a CONST variable, a field read
+  through a CONST pointer or a BYREF AS CONST parameter, a CONST operator [])
+  was treated as an ordinary integer by the backends, which compared the type
+  with BOOLEAN exactly. -gen gcc emitted bitwise NOT, so 'not true' stayed
+  true, and converted true to 1 instead of -1; -gen gas64 stored a local
+  'dim as const boolean b = true' as 255 and -gen gas did the same for a
+  STATIC/SHARED one, so reading it back through memory gave 'b = true' false,
+  'not b' true or 'cint( b )' -255. All three backends now ignore the CONST
+  bit when checking for BOOLEAN. Test: tests/boolean/boolean-const-hlc.bas.
 - gas64 on linux-x86_64 / FreeBSD: UDT results returned in registers were
   stored wrongly. A 9..16 byte result (RAX/RDX/XMM0/XMM1) stored through a
   pointer, a BYREF parameter or into an array element CRASHED fbc (null

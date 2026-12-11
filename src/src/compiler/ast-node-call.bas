@@ -634,6 +634,40 @@ function astIgnoreCallResult( byval n as ASTNODE ptr ) as ASTNODE ptr
 		return n
 	end if
 
+	'' TYPE ... MUST_USE: the result carries information the caller is
+	'' expected to look at (FB.Result, FB.Optional), so dropping it is
+	'' almost certainly a bug.  Only a fresh BYVAL result reaches here; a
+	'' BYREF result was unwrapped by the caller and refers to existing
+	'' storage, so ignoring it loses nothing.
+	if( typeGetDtAndPtrOnly( dtype ) = FB_DATATYPE_STRUCT ) then
+		var subtype = astGetSubtype( n )
+		if( subtype ) then
+			if( symbGetUDTIsMustUse( subtype ) ) then
+				'' Name the procedure.  A method is named through its type, so
+				'' a method of a generic instance reads 'OrmTable( of T ).FIND'
+				'' rather than the instance's internal namespace; an instance
+				'' of a generic procedure has only an internal name, so it is
+				'' named by its result type instead.
+				dim as string what
+				if( n->sym ) then
+					if( *symbGetName( n->sym ) <> "__FBGENPROC" ) then
+						var parent = symbGetNamespace( n->sym )
+						if( symbIsStruct( parent ) ) then
+							what = symbTypeToStr( FB_DATATYPE_STRUCT, parent ) + "." + *symbGetName( n->sym )
+						else
+							what = *symbGetFullProcName( n->sym )
+						end if
+					end if
+				end if
+				if( len( what ) = 0 ) then
+					what = symbTypeToStr( dtype, subtype )
+				end if
+				errReportWarn( FB_WARNINGMSG_MUSTUSEIGNORED, what, _
+				               FB_ERRMSGOPT_ADDCOMMA or FB_ERRMSGOPT_ADDQUOTES )
+			end if
+		end if
+	end if
+
 	'' Error checking? Then the result isn't ignored afterall.
 	if( n->sym ) then
 		if( symbGetIsThrowable( n->sym ) ) then

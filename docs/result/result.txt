@@ -177,21 +177,30 @@ no '=':
 LIBRARY ONLY
 ------------
 
-No compiler change went into this, and several things were deliberately NOT
-done:
+Several things were deliberately NOT done:
 
     no '?' operator                     ' propagating early-return
-    no must-use diagnostic              ' see below
     no sum type underneath              ' see above
     no implicit conversion to boolean   ' 'if( r ) then' does not compile
 
-IGNORING A RESULT STAYS A CONVENTION. Nothing stops this:
+IGNORING A RESULT WARNS. Result is declared 'type Result( of T, E ) must_use',
+so dropping one is reported:
 
-    Parse( s )                          ' return value dropped, silently
+    Parse( s )      ' warning 55(2): Result of a MUST_USE type discarded, "PARSE"
 
-A must-use diagnostic needs a compiler change and is not part of this. What the
-type buys is that the failure has a name and a type -- not that you are forced
-to look at it. That is the honest limit of a library-only version.
+The check is on the TYPE, so every function returning a Result is covered with
+nothing to write at the declaration. It fires when a call is a statement of its
+own and its BYVAL result goes nowhere; a BYREF result refers to storage that
+already exists and is not reported. With warnings treated as failures, as the
+test scripts of the libraries do, an ignored Result does not build.
+
+It catches the slip, not every misuse: 'var r = Parse( s )' followed by never
+reading r compiles quietly.
+
+MUST_USE is available to any TYPE or UNION, written after the rest of the
+header ('type T extends B field = 4 must_use'). It is matched by its text, so
+'must_use' stays a legal identifier. It is not inherited: a type that EXTENDS
+a MUST_USE type has to say so itself.
 
 
 OWNERSHIP AND COPYING

@@ -4532,7 +4532,7 @@ private sub hloadoperandsandwritebop(byval op as integer,byval v1 as IRVREG ptr,
 			if ( typeGetClass( v2->dtype ) = FB_DATACLASS_FPOINT)  then
 				op2=hFloatToHex_asm64(v2->value.f,v2->dtype,0)
 			else
-				if v2->dtype=FB_DATATYPE_BOOLEAN then
+				if typeGetDtAndPtrOnly( v2->dtype ) = FB_DATATYPE_BOOLEAN then
 					if v2->value.i<>0 then
 						''force the value to 1
 						v2->value.i=1
@@ -6181,7 +6181,7 @@ private sub _emitstore( byval v1 as IRVREG ptr, byval v2 as IRVREG ptr )
 			op2=*symbGetMangledName(v2->sym)+"[rip+"+str(v2->ofs)+"]" ''used with lea
 
 		case IR_VREGTYPE_IMM
-			if v1->dtype=FB_DATATYPE_BOOLEAN and v2->value.i<>0 then
+			if typeGetDtAndPtrOnly( v1->dtype ) = FB_DATATYPE_BOOLEAN and v2->value.i<>0 then
 				v2->value.i=1
 			end if
 			if typeGetClass( v2->dtype ) = FB_DATACLASS_FPOINT then
@@ -6688,7 +6688,7 @@ private sub hdocall(byval proc as FBSYMBOL ptr,byref pname as string,byref first
 				if typeGetClass( dtype ) = FB_DATACLASS_FPOINT then
 					op1=hFloatToHex_asm64(v2->value.f,dtype,0)
 				else
-					if dtype=FB_DATATYPE_BOOLEAN then
+					if typeGetDtAndPtrOnly( dtype ) = FB_DATATYPE_BOOLEAN then
 						if v2->value.i<>0 then
 							''force the value to 1
 							v2->value.i=1
@@ -7864,7 +7864,7 @@ private sub _emitvarinii( byval sym as FBSYMBOL ptr, byval value as longint )
 
 
 	'' AST stores boolean true as -1, but we emit it as 1 for gcc compatibility
-	if( (dtype = FB_DATATYPE_BOOLEAN) and (value <> 0) ) then
+	if( (typeGetDtAndPtrOnly( dtype ) = FB_DATATYPE_BOOLEAN) and (value <> 0) ) then
 		value = 1
 	end if
 

@@ -199,13 +199,15 @@ having sum types in the language; it also means T MUST be default-constructible:
 LIBRARY ONLY
 ------------
 
-No compiler change went into this, and several things were deliberately NOT
-done:
+Several things were deliberately NOT done:
 
     no '?' operator                     ' propagating early-return
-    no must-use diagnostic              ' ignoring an Optional stays a convention
     no sum type underneath              ' see above
     no implicit conversion to boolean   ' 'if( o ) then' does not compile
+
+Optional is declared 'type Optional( of T ) must_use': a call whose Optional
+result is dropped ('Find( k )' as a statement) gets warning 55, 'Result of a
+MUST_USE type discarded'. See result.txt for the exact rule.
 
 What it buys is that the absence has a name and a type. Nothing more is claimed.
 

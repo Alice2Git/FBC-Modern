@@ -460,7 +460,7 @@ sub hPrepOperand _
 			i = vreg->vaux->value.i
 		end if
 
-		if( dtype = FB_DATATYPE_BOOLEAN ) then
+		if( typeGetDtAndPtrOnly( dtype ) = FB_DATATYPE_BOOLEAN ) then
 			'' Currently the compiler stores boolean constant values as 0/-1 internally,
 			'' in the FBVALUE.i field which is a longint (i.e. an int, not a bool),
 			'' so we have to convert to 0/1 manually here.
@@ -4130,7 +4130,7 @@ private sub _emitEQVI _
 	ostr = "xor " + dst + COMMA + src
 	outp ostr
 
-	if( dvreg->dtype = FB_DATATYPE_BOOLEAN ) then
+	if( typeGetDtAndPtrOnly( dvreg->dtype ) = FB_DATATYPE_BOOLEAN ) then
 		ostr = "xor " + dst + COMMA + "1"
 	else
 		ostr = "not " + dst
@@ -4183,7 +4183,7 @@ private sub _emitIMPI _
 	hPrepOperand( dvreg, dst )
 	hPrepOperand( svreg, src )
 
-	if( dvreg->dtype = FB_DATATYPE_BOOLEAN ) then
+	if( typeGetDtAndPtrOnly( dvreg->dtype ) = FB_DATATYPE_BOOLEAN ) then
 		ostr = "xor " + dst + COMMA + "1"
 	else
 		ostr = "not " + dst
@@ -4399,7 +4399,7 @@ private sub hCMPI _
 			outp ostr
 		end if
 
-		if( rvreg->dtype <> FB_DATATYPE_BOOLEAN ) then
+		if( typeGetDtAndPtrOnly( rvreg->dtype ) <> FB_DATATYPE_BOOLEAN ) then
 			'' convert 1 to -1 (TRUE in QB/FB)
 			ostr = "shr " + rname + ", 1"
 			outp ostr
@@ -4411,7 +4411,7 @@ private sub hCMPI _
 	'' old (and slow) boolean set
 	else
 
-		if( rvreg->dtype = FB_DATATYPE_BOOLEAN ) then
+		if( typeGetDtAndPtrOnly( rvreg->dtype ) = FB_DATATYPE_BOOLEAN ) then
 			ostr = "mov " + rname + ", 1"
 		else
 			ostr = "mov " + rname + ", -1"
@@ -4558,7 +4558,7 @@ sub hCMPF_set _
 			end if
 		end if
 
-		if( rvreg->dtype <> FB_DATATYPE_BOOLEAN ) then
+		if( typeGetDtAndPtrOnly( rvreg->dtype ) <> FB_DATATYPE_BOOLEAN ) then
 			'' convert 1 to -1 (TRUE in QB/FB)
 			ostr = "shr " + rname + ", 1"
 			outp ostr
@@ -4577,7 +4577,7 @@ sub hCMPF_set _
 			ostr = "mov " + rname + ", 0"
 			outp ostr
 		else
-			if( rvreg->dtype = FB_DATATYPE_BOOLEAN ) then
+			if( typeGetDtAndPtrOnly( rvreg->dtype ) = FB_DATATYPE_BOOLEAN ) then
 				ostr = "mov " + rname + ", 1"
 			else
 				ostr = "mov " + rname + ", -1"
@@ -4604,7 +4604,7 @@ sub hCMPF_set _
 		end if
 
 		if( recipe->swapinit ) then
-			if( rvreg->dtype = FB_DATATYPE_BOOLEAN ) then
+			if( typeGetDtAndPtrOnly( rvreg->dtype ) = FB_DATATYPE_BOOLEAN ) then
 				ostr = "mov " + rname + ", 1"
 			else
 				ostr = "mov " + rname + ", -1"
@@ -5266,7 +5266,7 @@ private sub _emitNOTI _
 
 	hPrepOperand( dvreg, dst )
 
-	if( dvreg->dtype = FB_DATATYPE_BOOLEAN ) then
+	if( typeGetDtAndPtrOnly( dvreg->dtype ) = FB_DATATYPE_BOOLEAN ) then
 		ostr = "xor " + dst + COMMA + "1"
 
 	else
@@ -6857,7 +6857,7 @@ private sub _emitLOADB2I( byval dvreg as IRVREG ptr, byval svreg as IRVREG ptr )
 	hPrepOperand( svreg, src )
 	hPrepOperand( dvreg, dst )
 
-	assert( svreg->dtype = FB_DATATYPE_BOOLEAN )
+	assert( typeGetDtAndPtrOnly( svreg->dtype ) = FB_DATATYPE_BOOLEAN )
 
 	if( irIsIMM( svreg ) ) then
 		if( svreg->value.i ) then
@@ -6903,7 +6903,7 @@ private sub _emitLOADI2B( byval dvreg as IRVREG ptr, byval svreg as IRVREG ptr )
 
 	ddsize = typeGetSize( FB_DATATYPE_BOOLEAN )
 
-	assert( dvreg->dtype = FB_DATATYPE_BOOLEAN )
+	assert( typeGetDtAndPtrOnly( dvreg->dtype ) = FB_DATATYPE_BOOLEAN )
 	assert( (ddsize = 1) or (ddsize = 4) )
 
 	'' immediate?
@@ -7005,7 +7005,7 @@ private sub _emitLOADF2B( byval dvreg as IRVREG ptr, byval svreg as IRVREG ptr )
 
 	ddsize = typeGetSize( dvreg->dtype )
 
-	assert( dvreg->dtype = FB_DATATYPE_BOOLEAN )
+	assert( typeGetDtAndPtrOnly( dvreg->dtype ) = FB_DATATYPE_BOOLEAN )
 
 	isfree = hIsRegFree( FB_DATACLASS_INTEGER, EMIT_REG_EAX )
 	isfree orelse= hIsRegInVreg( dvreg, EMIT_REG_EAX )
@@ -7079,7 +7079,7 @@ private sub _emitLOADB2F( byval dvreg as IRVREG ptr, byval svreg as IRVREG ptr )
 
 	sdsize = typeGetSize( svreg->dtype )
 
-	assert( svreg->dtype = FB_DATATYPE_BOOLEAN )
+	assert( typeGetDtAndPtrOnly( svreg->dtype ) = FB_DATATYPE_BOOLEAN )
 
 	'' immediate?
 	if( irIsIMM( svreg ) ) then
@@ -7135,7 +7135,7 @@ private sub _emitSTORB2F( byval dvreg as IRVREG ptr, byval svreg as IRVREG ptr )
 
 	sdsize = typeGetSize( svreg->dtype )
 
-	assert( svreg->dtype = FB_DATATYPE_BOOLEAN )
+	assert( typeGetDtAndPtrOnly( svreg->dtype ) = FB_DATATYPE_BOOLEAN )
 
 	'' immediate?
 	if( irIsIMM( svreg ) ) then
@@ -7195,7 +7195,7 @@ private sub _emitLOADB2L( byval dvreg as IRVREG ptr, byval svreg as IRVREG ptr )
 	dim as string dst1, dst2
 	hPrepOperand64( dvreg, dst1, dst2 )
 
-	assert( svreg->dtype = FB_DATATYPE_BOOLEAN )
+	assert( typeGetDtAndPtrOnly( svreg->dtype ) = FB_DATATYPE_BOOLEAN )
 
 	if( irIsIMM( svreg ) ) then
 		if( svreg->value.i ) then
@@ -7244,7 +7244,7 @@ private sub _emitLOADL2B( byval dvreg as IRVREG ptr, byval svreg as IRVREG ptr )
 
 	ddsize = typeGetSize( FB_DATATYPE_BOOLEAN )
 
-	assert( dvreg->dtype = FB_DATATYPE_BOOLEAN )
+	assert( typeGetDtAndPtrOnly( dvreg->dtype ) = FB_DATATYPE_BOOLEAN )
 	assert( (ddsize = 1) or (ddsize = 4) )
 
 	'' immediate?
@@ -7354,7 +7354,7 @@ sub emitVARINIi( byval dtype as integer, byval value as longint )
 	s = *_getTypeString( dtype ) + " "
 
 	'' AST stores boolean true as -1, but we emit it as 1 for gcc compatibility
-	if( (dtype = FB_DATATYPE_BOOLEAN) and (value <> 0) ) then
+	if( (typeGetDtAndPtrOnly( dtype ) = FB_DATATYPE_BOOLEAN) and (value <> 0) ) then
 		value = 1
 	end if
 

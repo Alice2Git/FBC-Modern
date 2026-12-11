@@ -16,7 +16,7 @@ dreptul lui, pe linux-x86_64, cu toolchain-ul `toolchains/fbc-modern-linux` de l
 | 7 | test instabil `chrono/clocks.bas:227` | test, nu compilator | nereparat |
 | 8 | gas64 Linux: structuri întoarse în registre stocate greșit | **mare** | **reparat** (PR #2) |
 | 9 | `-mt`: lacătul global de șiruri serializează toate firele | **mare** (performanță) | **reparat** în sursă și în `libfbmt.a` Windows; Linux nereconstruit încă |
-| 10 | `-gen gcc`: `not` pe un `boolean` **const** dă NOT pe biți (`not true` = `true`) | **mare** (date greșite, fără avertisment) | nereparat; ocolit cu `(x = false)` |
+| 10 | `boolean` **const**: `-gen gcc` dă NOT pe biți (`not true` = `true`) și `true` → 1; gas/gas64 stochează `true` ca 255 | **mare** (date greșite, fără avertisment) | **reparat** în sursă și în compilatoarele Windows; `fbc` Linux nereconstruit încă |
 
 Nu sunt bug-uri, dar merită știute: `ThreadDetach` cere `#include "fbthread.bi"`; `command()` e gol
 într-un constructor de modul; un parametru nu poate avea același nume ca o metodă sau ca o procedură
@@ -195,7 +195,19 @@ Test de regresie: `src/tests/threads/string-temps-mt.bas` (12 fire × 3000 de it
 `string` și `ustring`, verificate octet cu octet, de 8 ori cu fire noi). Cu pool-ul global fără lacăt
 (control negativ), testul pică la fiecare rulare.
 
-## 10. `-gen gcc`: `not` pe un `boolean` const dă NOT pe biți
+## 10. (reparat) `boolean` const tratat ca întreg de backend-uri
+
+**Reparat** (decembrie 2026). Toate cele trei backend-uri comparau tipul cu `FB_DATATYPE_BOOLEAN`
+exact, deci un tip cu bitul de const nu era recunoscut ca boolean. Acum comparația ignoră bitul de
+const: `ir-hlc.bas` (NOT, EQV/IMP, conversii, inițializatori), `ir-gas64.bas` (stocarea unei
+constante, inițializatori) și `emit_x86.bas` (aceleași locuri pe 32 de biți). Testul de regresie,
+`tests/boolean/boolean-const-hlc.bas`, a găsit și jumătatea de pe gas, care nu era în raportul
+inițial: `-gen gas64` stoca `dim as const boolean b = true` (local) ca 255, iar `-gen gas` la fel
+pentru unul `static` / `shared`; citit înapoi prin memorie (`byref`, `byval`), `b = true` dădea
+`false`, `not b` dădea `true`, iar `cint( b )` dădea -255. Ocolirea din View3DKit (`b06ebbf`) nu mai
+e necesară. Descrierea de mai jos e cea a raportului inițial.
+
+### Raportul inițial: `-gen gcc`, `not` pe un `boolean` const dă NOT pe biți
 
 Găsit în decembrie 2026 în View3DKit (`Scene.InvertSelection`), reprodus cu
 `toolchains/fbc-modern-windows` de la `a4889cb`: `fbc64 -gen gcc` (cu și fără `-O 2`, cu și fără

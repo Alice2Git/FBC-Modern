@@ -510,7 +510,7 @@ enum FB_UDTOPT
 	FB_UDTOPT_HASNESTED         = &h00040000
 	FB_UDTOPT_HASZEROEDFIELD    = &h00080000
 	FB_UDTOPT_HASFILLEDFIELD    = &h00100000
-	''                          = &h00200000
+	FB_UDTOPT_MUSTUSE           = &h00200000
 	''                          = &h00400000
 	''                          = &h00800000
 	FB_UDTOPT_VALISTTYPEMASK    = &h0f000000
@@ -2548,6 +2548,10 @@ declare function symbGetUstrLength( byval sym as FBSYMBOL ptr ) as longint
 
 #define symbSetUDTHasFilledField( s ) (s)->udt.options or= FB_UDTOPT_HASFILLEDFIELD
 #define symbGetUDTHasFilledField( s ) (((s)->udt.options and FB_UDTOPT_HASFILLEDFIELD) <> 0)
+
+'' TYPE ... MUST_USE: a function result of this type may not be silently discarded
+#define symbSetUDTIsMustUse( s ) (s)->udt.options or= FB_UDTOPT_MUSTUSE
+#define symbGetUDTIsMustUse( s ) (((s)->udt.options and FB_UDTOPT_MUSTUSE) <> 0)
 
 #define symbGetUDTIsUnionOrAnon(s) (((s)->udt.options and (FB_UDTOPT_ISUNION or FB_UDTOPT_ISANON)) <> 0)
 

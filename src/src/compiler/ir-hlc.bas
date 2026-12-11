@@ -2523,7 +2523,7 @@ private sub hImm2Text( byref s as string, byval n as EXPRNODE ptr )
 	if( typeGetClass( n->dtype ) = FB_DATACLASS_FPOINT ) then
 		s += hEmitFloat( n->dtype, n->val.f )
 	else
-		assert( (n->dtype <> FB_DATATYPE_BOOLEAN) orelse ((n->val.i = 1) or (n->val.i = 0)) )
+		assert( (typeGetDtAndPtrOnly( n->dtype ) <> FB_DATATYPE_BOOLEAN) orelse ((n->val.i = 1) or (n->val.i = 0)) )
 		s += hEmitInt( n->dtype, n->val.i )
 	end if
 end sub
@@ -2947,7 +2947,7 @@ private function exprNewVREG _
 		dtype = vreg->dtype
 		if( typeGetClass( dtype ) = FB_DATACLASS_FPOINT ) then
 			l = exprNewIMMf( vreg->value.f, dtype )
-		elseif( dtype = FB_DATATYPE_BOOLEAN ) then
+		elseif( typeGetDtAndPtrOnly( dtype ) = FB_DATATYPE_BOOLEAN ) then
 			l = exprNewIMMi( iif( vreg->value.i, 1, 0 ) )
 		else
 			l = exprNewIMMi( vreg->value.i, dtype )
@@ -3103,7 +3103,7 @@ private sub _emitBop _
 
 		'' comparisons returning a boolean produce 0/1,
 		'' comparisons returning an integer produce 0/-1.
-		if( vr->dtype <> FB_DATATYPE_BOOLEAN ) then
+		if( typeGetDtAndPtrOnly( vr->dtype ) <> FB_DATATYPE_BOOLEAN ) then
 			l = exprNewUOP( AST_OP_NEG, l )
 		end if
 
@@ -3137,7 +3137,7 @@ private sub _emitBop _
 
 	case AST_OP_EQV
 		l = exprNewBOP( AST_OP_XOR, l, r )
-		if( vr->dtype = FB_DATATYPE_BOOLEAN ) then
+		if( typeGetDtAndPtrOnly( vr->dtype ) = FB_DATATYPE_BOOLEAN ) then
 			'' vr = (v1 xor v2) xor 1
 			l = exprNewBOP( AST_OP_XOR, l, exprNewIMMi( 1 ) )
 		else
@@ -3146,7 +3146,7 @@ private sub _emitBop _
 		end if
 
 	case AST_OP_IMP
-		if( vr->dtype = FB_DATATYPE_BOOLEAN ) then
+		if( typeGetDtAndPtrOnly( vr->dtype ) = FB_DATATYPE_BOOLEAN ) then
 			'' vr = (v1 xor 1) or v2
 			l = exprNewBOP( AST_OP_XOR, l, exprNewIMMi( 1 ) )
 		else
@@ -3174,7 +3174,7 @@ private sub _emitUop _
 	var expr = exprNewVREG( v1 )
 
 	'' boolean NOT?
-	if( (op = AST_OP_NOT) and (vr->dtype = FB_DATATYPE_BOOLEAN) ) then
+	if( (op = AST_OP_NOT) and (typeGetDtAndPtrOnly( vr->dtype ) = FB_DATATYPE_BOOLEAN) ) then
 		'' booleans store 0/1, and a boolean NOT is supposed to produce
 		'' the inverse 1/0 boolean. Thus it can't be implemented as
 		'' bitwise NOT.
@@ -3194,7 +3194,7 @@ private sub _emitConvert( byval v1 as IRVREG ptr, byval v2 as IRVREG ptr )
 	var r = exprNewVREG( v2 )
 
 	'' float/int := bool?
-	if( (v1->dtype <> FB_DATATYPE_BOOLEAN) and (r->dtype = FB_DATATYPE_BOOLEAN) ) then
+	if( (typeGetDtAndPtrOnly( v1->dtype ) <> FB_DATATYPE_BOOLEAN) and (typeGetDtAndPtrOnly( r->dtype ) = FB_DATATYPE_BOOLEAN) ) then
 		'' 0/-1 := 0/1
 		if( r->class = EXPRCLASS_IMM ) then
 			r->val.i = (r->val.i <> 0)
@@ -3204,7 +3204,7 @@ private sub _emitConvert( byval v1 as IRVREG ptr, byval v2 as IRVREG ptr )
 		end if
 
 	'' bool := float/int?
-	elseif( (v1->dtype = FB_DATATYPE_BOOLEAN) and (r->dtype <> FB_DATATYPE_BOOLEAN) ) then
+	elseif( (typeGetDtAndPtrOnly( v1->dtype ) = FB_DATATYPE_BOOLEAN) and (typeGetDtAndPtrOnly( r->dtype ) <> FB_DATATYPE_BOOLEAN) ) then
 		'' 0/1 := zero/non-zero
 		if( r->class = EXPRCLASS_IMM ) then
 			'' (FB's <> 0 produces 0/-1 so we have to negate to get 0/1)
@@ -3935,7 +3935,7 @@ private sub _emitVarIniI( byval sym as FBSYMBOL ptr, byval value as longint )
 	var dtype = symbGetType( sym )
 
 	'' AST stores boolean true as -1, but we emit it as 1 for gcc compatibility
-	if( (dtype = FB_DATATYPE_BOOLEAN) and (value <> 0) ) then
+	if( (typeGetDtAndPtrOnly( dtype ) = FB_DATATYPE_BOOLEAN) and (value <> 0) ) then
 		value = 1
 	end if
 
