@@ -987,8 +987,16 @@ private sub hMangleVariable( byval sym as FBSYMBOL ptr )
 		select case( env.clopt.target )
 		case FB_COMPTARGET_WIN32, FB_COMPTARGET_CYGWIN
 			'' Win32 import? Add same prefix as done by gcc
+			'' (the import pointer is __imp__X on win32, where the
+			'' underscore prefix comes first, and __imp_X on win64, which
+			'' has no underscore prefix: '_imp__' made _imp__X there, which
+			'' no import library defines)
 			if( symbIsImport( sym ) ) then
-				mangled += "_imp__"
+				if( fbIs64bit( ) ) then
+					mangled += "__imp_"
+				else
+					mangled += "_imp__"
+				end if
 			end if
 		end select
 

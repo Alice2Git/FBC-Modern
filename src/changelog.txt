@@ -195,6 +195,9 @@ Version 1.20.0
   NAMESPACE was still mangled with the namespace, so 'extern v alias "environ"'
   linked against _ZN1N7environE; it now gets the plain or ALIAS name, as a
   procedure there always did. Test: tests/namespace/extern-c-var-alias.bas.
+- win64: EXTERN ... IMPORT variables did not link with either backend: the
+  import pointer was named _imp__X (the win32 spelling without its underscore
+  prefix) instead of __imp_X. Test: tests/dim/extern-import-win.bas.
 - gas64 on Linux / FreeBSD: the .asm now ends with a .note.GNU-stack section,
   so ld no longer warns about an executable stack.
 - a BOOLEAN whose type carried the CONST bit (a CONST variable, a field read
