@@ -13,10 +13,11 @@
 '' It also removes the out-parameter form -- 'TryGet( key, byref out )' exists
 '' only because there was no way to return "a long, or nothing".
 ''
-'' LIBRARY ONLY.  No compiler change, and deliberately no sum type underneath:
-'' this is a T plus a flag, not a tagged union.  There is no '?' operator, no
-'' must-use diagnostic, and ignoring an Optional stays a convention rather than
-'' an error.  What it buys is that the absence is IN THE TYPE and has a name.
+'' A LIBRARY TYPE, deliberately with no sum type underneath: this is a T plus a
+'' flag, not a tagged union, and there is no '?' operator.  The type is marked
+'' MUST_USE, so a call whose Optional result is dropped on the floor warns
+'' ('Result of a MUST_USE type discarded').  What it buys is that the absence
+'' is IN THE TYPE and has a name.
 ''
 '' NO MEMBER MAY CONSTRAIN T.  Every member body of a generic is replayed for
 '' every instantiation whether or not it is ever called -- there is no lazy
@@ -63,7 +64,7 @@
 
 namespace FB
 
-type Optional( of T )
+type Optional( of T ) must_use
 	as T v
 	as boolean has
 
