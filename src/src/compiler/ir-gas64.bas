@@ -3279,6 +3279,63 @@ private sub hAddGlobalCtorDtor( byval proc as FBSYMBOL ptr )
 		asm_section(".text")
 	end if
 end sub
+''gas64 pe win64: o variabila EXTERN poate sta intr-un DLL (de exemplu _environ din
+''msvcrt), la peste 2 GB de cod, unde un operand X[rip] nu ajunge. Ca gcc, adresa ei
+''se citeste dintr-un pointer .refptr.X, completat de ld prin auto-import. Intoarce
+''un registru cu adresa lui s, sau NULL daca s se adreseaza direct.
+function irGas64ExternAddr( byval s as FBSYMBOL ptr ) as IRVREG ptr
+	static as zstring * FB_MAXINTNAMELEN+1 id
+	static as FBARRAYDIM dTB(0)
+
+	function = NULL
+	if( env.clopt.backend <> FB_BACKEND_GAS64 ) then exit function
+	select case env.clopt.target
+	case FB_COMPTARGET_WIN32, FB_COMPTARGET_CYGWIN
+	case else
+		exit function
+	end select
+	if( s = NULL ) then exit function
+	if( symbIsVar( s ) = FALSE ) then exit function
+	if( (symbIsExtern( s ) = FALSE) or symbIsImport( s ) ) then exit function
+
+	dim as string mangled = *symbGetMangledName( s )
+	if( left( mangled, 8 ) = ".refptr." ) then exit function
+	''nume prea lung pentru un id intern: ramane adresarea directa, ca inainte
+	if( len( mangled ) > FB_MAXINTNAMELEN - 6 ) then exit function
+
+	id = "{fbrp}" + mangled
+	dim as FBSYMBOL ptr rp = symbLookupByNameAndClass( @symbGetGlobalNamespc( ), @id, FB_SYMBCLASS_VAR, TRUE, FALSE )
+	if( rp = NULL ) then
+		''EXTERN: nu i se aloca loc; hEmitRefptr ii scrie definitia la sfarsit
+		rp = symbAddVar( @id, @id, FB_DATATYPE_INTEGER, NULL, env.pointersize, 0, dTB(), _
+		                 FB_SYMBATTRIB_SHARED or FB_SYMBATTRIB_EXTERN, _
+		                 FB_SYMBOPT_MOVETOGLOB or FB_SYMBOPT_PRESERVECASE or FB_SYMBOPT_NODUPCHECK )
+		if( rp->id.mangled ) then
+			ZstrFree( rp->id.mangled )
+		end if
+		rp->id.mangled = ZStrAllocate( len( mangled ) + 8 )
+		*rp->id.mangled = ".refptr." + mangled
+	end if
+	symbSetIsAccessed( rp )
+
+	dim as IRVREG ptr vv = irAllocVrVar( typeAddrOf( symbGetFullType( s ) ), symbGetSubtype( s ), rp, 0 )
+	dim as IRVREG ptr vp = irAllocVreg( typeAddrOf( symbGetFullType( s ) ), symbGetSubtype( s ) )
+	irEmitADDR( AST_OP_DEREF, vv, vp )
+	function = vp
+end function
+
+''definitia unui pointer .refptr.X, ca la gcc: linkonce, deci un singur exemplar la legare
+private sub hEmitRefptr( byval sym as FBSYMBOL ptr )
+	if( sym->id.mangled = NULL ) then exit sub
+	if( left( *sym->id.mangled, 8 ) <> ".refptr." ) then exit sub
+	dim as string rname = *sym->id.mangled
+	asm_code(".section .rdata$"+rname+",""dr""")
+	asm_code(".globl "+rname)
+	asm_code(".linkonce discard")
+	asm_code(rname+":")
+	asm_code(".quad "+mid(rname,9))
+end sub
+
 private sub _emitend( )
 	ctx.section = SECTION_FOOT
 
@@ -3289,6 +3346,8 @@ private sub _emitend( )
 	irForEachDataStmt( @hEmitVariable )
 	'' Global arrays for global ctors/dtors
 	symbForEachGlobal( FB_SYMBCLASS_PROC, @hAddGlobalCtorDtor )
+	''pointerii .refptr ai variabilelor EXTERN (irGas64ExternAddr)
+	symbForEachGlobal( FB_SYMBCLASS_VAR, @hEmitRefptr )
 
 	''if float rounding is used check sse4_1 for using roundsd/roundss
 	if ctx.roundfloat=true then

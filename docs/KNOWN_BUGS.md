@@ -102,9 +102,10 @@ primește acum `FB_SYMBSTATS_EXCLPARENT`, ca procedurile (`symbAddVar`), deci nu
 sau alias-ul. Test: `tests/namespace/extern-c-var-alias.bas`. Fbc 1.20 original avea aceeași problemă.
 Tot în decembrie 2026: `extern import` nu se lega deloc pe win64 (nici gas64, nici gcc), pentru că pointerul de
 import se numea `_imp__X`, forma de win32 fără prefixul ei de underscore; pe win64 e `__imp_X` (`symb-mangling.bas`).
-Test: `tests/dim/extern-import-win.bas`. Rămâne o limită, nu o reparație: pe win64, `-gen gas64` crapă la rulare
-la o variabilă de date dintr-un DLL declarată **fără** `import` (de exemplu `_environ` din msvcrt). gcc o
-rezolvă cu un pointer `.refptr` intermediar; gas64 o adresează direct. Ocolire: declar-o cu `extern import`.
+Test: `tests/dim/extern-import-win.bas`. Și varianta **fără** `import` e reparată: pe win64, `-gen gas64` adresa
+o variabilă `extern` direct (`X[rip]`), ceea ce nu ajunge într-un DLL, și crăpa la rulare (de exemplu la
+`_environ` din msvcrt). Acum îi citește adresa dintr-un pointer `.refptr.X`, ca gcc (`irGas64ExternAddr` în
+`ir-gas64.bas`, apelat din `astLoadVAR` / `astLoadIDX` / `astLoadOFFSET`). Test: `tests/dim/extern-dll-data-win.bas`.
 
 ```basic
 namespace N

@@ -72,7 +72,13 @@ function astLoadVAR( byval n as ASTNODE ptr ) as IRVREG ptr
 	end if
 
 	if( ast.doemit ) then
-		vr = irAllocVRVAR( astGetFullType( n ), n->subtype, s, ofs )
+		''gas64 win64: variabila EXTERN se adreseaza prin pointerul ei .refptr
+		dim as IRVREG ptr vp = irGas64ExternAddr( s )
+		if( vp ) then
+			vr = irAllocVRPTR( astGetFullType( n ), n->subtype, ofs, vp )
+		else
+			vr = irAllocVRVAR( astGetFullType( n ), n->subtype, s, ofs )
+		end if
 		vr->vector = n->vector
 	end if
 

@@ -58,7 +58,15 @@ function astLoadOFFSET( byval n as ASTNODE ptr ) as IRVREG ptr
 	end if
 
 	if( ast.doemit ) then
-		vr = irAllocVROFS( astGetFullType( n ), n->subtype, sym, n->ofs.ofs )
+		''gas64 win64: adresa unei variabile EXTERN vine din pointerul ei .refptr
+		vr = irGas64ExternAddr( sym )
+		if( vr ) then
+			if( n->ofs.ofs <> 0 ) then
+				irEmitBOP( AST_OP_ADD, vr, irAllocVrImm( FB_DATATYPE_INTEGER, NULL, n->ofs.ofs ), NULL, NULL, IR_EMITOPT_NONE )
+			end if
+		else
+			vr = irAllocVROFS( astGetFullType( n ), n->subtype, sym, n->ofs.ofs )
+		end if
 	end if
 
 	l = n->l
