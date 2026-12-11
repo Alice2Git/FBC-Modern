@@ -178,6 +178,25 @@ Version 1.20.0
   'must_use' stays a legal identifier; it is not inherited through EXTENDS.
 
 [fixed]
+- gas64: two ULONGINT (or UINTEGER) operands read through a CONST reference
+  (a 'byref as const ulongint' parameter, a field of a UDT passed BYREF AS
+  CONST) were compared as SIGNED, so a value with bit 63 set looked smaller.
+  Test: tests/numbers/ulongint-const-ref-compare.bas.
+- gas64 -exx: a method reading member arrays in an andalso/orelse chain, then
+  in a long expression, crashed. A RETURN out of the chain left a branch mark
+  pending, and at a later bound-check label the backend stored a register
+  that a call had clobbered over its correctly spilled value. A register is
+  now re-stored at a label only if it was spilled in that label's own first
+  branch. Test: tests/structs/member-array-orelse-exx.bas.
+- fbc crashed after reporting error 276 (a CONST UDT passed to a STRING
+  parameter through a non-CONST CAST operator); it now recovers and goes on.
+  Test: tests/errors/const-cast-arg.bas.
+- a variable declared inside EXTERN "C" (or "Windows") ... END EXTERN within a
+  NAMESPACE was still mangled with the namespace, so 'extern v alias "environ"'
+  linked against _ZN1N7environE; it now gets the plain or ALIAS name, as a
+  procedure there always did. Test: tests/namespace/extern-c-var-alias.bas.
+- gas64 on Linux / FreeBSD: the .asm now ends with a .note.GNU-stack section,
+  so ld no longer warns about an executable stack.
 - a BOOLEAN whose type carried the CONST bit (a CONST variable, a field read
   through a CONST pointer or a BYREF AS CONST parameter, a CONST operator [])
   was treated as an ordinary integer by the backends, which compared the type

@@ -399,6 +399,7 @@ type ASM64_REGROOM
 	status as integer               '' KROOMFREE, KROOMMARKED, KROOMUSED
 	vreg as ASM64_SAVEDREG ptr   '' pointer to the spilled vreg
 	savvreg as INTEGER           '' save vreg for KROOMMARKED case
+	spillabel as FBSYMBOL ptr    '' ctx.labelbranch2 when the register was spilled (KROOMUSED)
 end type
 
 dim shared as ASM64_REGROOM regroom(KREGUPPER+2)
@@ -2203,6 +2204,7 @@ private sub reg_spilling(byval regspilled as integer)
 	if( regroom(regspilled).status = KROOMMARKED ) then
 		regroom(regspilled).vreg = v
 		regroom(regspilled).status = KROOMUSED
+		regroom(regspilled).spillabel = ctx.labelbranch2
 	end if
 
 	''track inside branch to restore registers later
@@ -2349,7 +2351,13 @@ private sub reg_branch(byval label as FBSYMBOL ptr )
 		asm_code(*symbGetMangledName( label )+":")
 		''handling second branch after first one so spilling registers
 		for ireg as integer = 1 to KREGUPPER
-			if( regroom(ireg).status = KROOMUSED ) then
+			''Only a register spilled in THIS label's first branch.  One spilled
+			''under an earlier mark (still pending when a jump to the function's
+			''exit made the branch look like an IF/ELSE) was spilled BEFORE the
+			''jump to this label: it may have been reused and clobbered by a call
+			''since, and storing it again overwrote the good copy (gas64 -exx:
+			''array bound checks in a method after an andalso/orelse chain).
+			if( regroom(ireg).status = KROOMUSED ) andalso ( regroom(ireg).spillabel = label ) then
 				''put in memory as in the branch 1
 				asm_info("spilling register to mimic branch1="+*regstrq(ireg)+" already saved vreg="+str(regroom(ireg).vreg->sdvreg)+" from room="+str(regroom(ireg).vreg->id))
 				asm_code("mov QWORD PTR "+str(regroom(ireg).vreg->sdoffset)+"[rbp], "+*regstrq(ireg))
@@ -3335,6 +3343,13 @@ private sub _emitend( )
 		dbg_emitstab()
 		dbg_emitstr()
 	end if
+
+	''ELF: declare a non-executable stack, as gcc does for -gen gcc; without the
+	''note, ld warns "missing .note.GNU-stack section implies executable stack"
+	select case as const env.clopt.target
+	case FB_COMPTARGET_LINUX, FB_COMPTARGET_FREEBSD
+		asm_code(".section .note.GNU-stack,"""",@progbits")
+	end select
 
 	' flush all sections to file
 	if( put( #env.outf.num, , ctx.head_txt ) <> 0 ) then
@@ -4805,8 +4820,9 @@ private sub hloadoperandsandwritebop(byval op as integer,byval v1 as IRVREG ptr,
 			optim_mult(op1,op2)
 			if op1prev<>"" then asm_code("mov "+op1prev+", "+op1)
 		case AST_OP_LE,AST_OP_LT,AST_OP_NE,AST_OP_GE,AST_OP_GT,AST_OP_EQ
-			if v1->dtype=FB_DATATYPE_UINT Or v1->dtype=FB_DATATYPE_ULONGINT Or _
-				v2->dtype=FB_DATATYPE_UINT Or v2->dtype=FB_DATATYPE_ULONGINT then ''for uinteger or ulongint usigned test
+			''(typeGetDtAndPtrOnly: a CONST ulongint is unsigned too)
+			if typeGetDtAndPtrOnly( v1->dtype )=FB_DATATYPE_UINT Or typeGetDtAndPtrOnly( v1->dtype )=FB_DATATYPE_ULONGINT Or _
+				typeGetDtAndPtrOnly( v2->dtype )=FB_DATATYPE_UINT Or typeGetDtAndPtrOnly( v2->dtype )=FB_DATATYPE_ULONGINT then ''for uinteger or ulongint usigned test
 				select case as const( op )
 					case AST_OP_LE
 						suffix="be"

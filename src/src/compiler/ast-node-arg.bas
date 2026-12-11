@@ -1042,6 +1042,13 @@ private function hCheckParam _
 				n->l = astBuildCall( proc, n->l )
 				rec_cnt -= 1
 
+				'' the cast could not be called (e.g. a non-CONST cast on a
+				'' CONST UDT, error 276, already reported): error recovery,
+				'' a fake constant of the parameter's type
+				if( n->l = NULL ) then
+					n->l = astNewCONSTz( symbGetType( param ), symbGetSubtype( param ) )
+				end if
+
 				arg_dtype = astGetDatatype( n->l )
 			end if
 		end if

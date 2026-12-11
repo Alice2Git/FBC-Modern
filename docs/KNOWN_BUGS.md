@@ -9,13 +9,16 @@ dreptul lui, pe linux-x86_64, cu toolchain-ul `toolchains/fbc-modern-linux` de l
 |---|---|---|---|
 | 1 | `for each` peste un container întors de o funcție: memorie eliberată | **mare** (crash / date greșite) | **reparat** în sursă și în compilatoarele Windows; `fbc` Linux nereconstruit încă |
 | 2 | `FB.Array` instanțiat într-un namespace cu nume de o literă (`K`, `I`...) | medie | **reparat** în sursă și în compilatoarele Windows; `fbc` Linux nereconstruit încă |
-| 3 | `extern ... alias` într-un namespace e tot decorat cu namespace-ul | medie | nereparat; ocolit |
-| 4 | gas64: obiectele n-au secțiunea `.note.GNU-stack` (avertisment `ld`) | mică | nereparat; ocolit |
+| 3 | `extern ... alias` într-un namespace e tot decorat cu namespace-ul | medie | **reparat** în sursă și în compilatoarele Windows; `fbc` Linux nereconstruit încă |
+| 4 | gas64: obiectele n-au secțiunea `.note.GNU-stack` (avertisment `ld`) | mică | **reparat** în sursă; de verificat la legare pe Linux |
 | 5 | `-gen gcc -O 2 -exx`: avertismente false `-Wmaybe-uninitialized` | mică | nereparat; ocolit |
 | 6 | `end iif( ... )` dă „Illegal END” | foarte mică | **reparat** în sursă și în compilatoarele Windows; `fbc` Linux nereconstruit încă |
 | 7 | test instabil `chrono/clocks.bas:227` | test, nu compilator | nereparat |
 | 8 | gas64 Linux: structuri întoarse în registre stocate greșit | **mare** | **reparat** (PR #2) |
 | 9 | `-mt`: lacătul global de șiruri serializează toate firele | **mare** (performanță) | **reparat** în sursă și în `libfbmt.a` Windows; Linux nereconstruit încă |
+| 11 | gas64: `ulongint` citit printr-o referință **const** comparat cu semn | **mare** (date greșite, fără avertisment) | **reparat** în sursă și în compilatoarele Windows |
+| 12 | gas64 `-exx`: crash într-o metodă cu tablouri membre după un lanț `andalso`/`orelse` | mare (crash) | **reparat** în sursă și în compilatoarele Windows |
+| 13 | fbc crapă după eroarea 276 (cast non-const pe un UDT const dat unui parametru `string`) | mică (doar pe cod greșit) | **reparat** în sursă și în compilatoarele Windows |
 | 10 | `boolean` **const**: `-gen gcc` dă NOT pe biți (`not true` = `true`) și `true` → 1; gas/gas64 stochează `true` ca 255 | **mare** (date greșite, fără avertisment) | **reparat** în sursă și în compilatoarele Windows; `fbc` Linux nereconstruit încă |
 
 Nu sunt bug-uri, dar merită știute: `ThreadDetach` cere `#include "fbthread.bi"`; `command()` e gol
@@ -92,7 +95,13 @@ numelor la replay-ul unui corp generic nu trebuie să vadă namespace-urile locu
 înaintea variabilelor locale ale corpului (înrudit cu reparația din changelog pentru variabilele
 numite ca un parametru de tip, `t` / `e`).
 
-## 3. `extern ... alias` într-un namespace e tot decorat
+## 3. (reparat) `extern ... alias` într-un namespace e tot decorat
+
+**Reparat** (decembrie 2026): o variabilă globală declarată în `extern "C"` / `"Windows"` ... `end extern`
+primește acum `FB_SYMBSTATS_EXCLPARENT`, ca procedurile (`symbAddVar`), deci numele de legare e cel simplu
+sau alias-ul. Test: `tests/namespace/extern-c-var-alias.bas`. Fbc 1.20 original avea aceeași problemă.
+Separat, nereparat: pe Windows, `-gen gas64` crapă la rulare la o variabilă de date importată dintr-un DLL
+fără `import` (de exemplu `_environ` din msvcrt), cu sau fără namespace; gcc o rezolvă prin auto-import.
 
 ```basic
 namespace N
@@ -110,7 +119,10 @@ ld: b3.o: in function `main': undefined reference to `N::environ'
 Cu `alias` (și `extern "C"`) numele de legare ar trebui să fie exact `environ`. **Ocolire:** declarația
 în afara namespace-ului. De verificat dacă și fbc 1.20 original face la fel (atunci e un bug moștenit).
 
-## 4. gas64: lipsește `.note.GNU-stack`
+## 4. (reparat) gas64: lipsește `.note.GNU-stack`
+
+**Reparat** (decembrie 2026): `ir-gas64.bas` (`_emitend`) emite `.section .note.GNU-stack,"",@progbits` pentru
+Linux și FreeBSD. Verificat în `.asm`; legarea fără avertisment trebuie confirmată pe Linux.
 
 Orice program compilat cu `-gen gas64` pe Linux, chiar și `print "hi"`, dă la legare:
 
