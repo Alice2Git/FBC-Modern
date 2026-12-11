@@ -198,6 +198,10 @@ Version 1.20.0
 - win64: EXTERN ... IMPORT variables did not link with either backend: the
   import pointer was named _imp__X (the win32 spelling without its underscore
   prefix) instead of __imp_X. Test: tests/dim/extern-import-win.bas.
+- crt/win32/stdlib.bi declared msvcrt's data as _argc, _argv, __mbcur_max and
+  sys_errlist, which msvcrt does not export, and _sys_nerr / _fmode as pointers;
+  they are now __argc, __argv, __mb_cur_max, _sys_nerr, _sys_errlist and _fmode
+  with msvcrt's types. Test: tests/dim/crt-stdlib-imports-win.bas.
 - gas64 on Linux / FreeBSD: the .asm now ends with a .note.GNU-stack section,
   so ld no longer warns about an executable stack.
 - a BOOLEAN whose type carried the CONST bit (a CONST variable, a field read
