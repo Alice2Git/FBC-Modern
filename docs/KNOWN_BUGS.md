@@ -19,6 +19,7 @@ dreptul lui, pe linux-x86_64, cu toolchain-ul `toolchains/fbc-modern-linux` de l
 | 11 | gas64: `ulongint` citit printr-o referință **const** comparat cu semn | **mare** (date greșite, fără avertisment) | **reparat** în sursă și în compilatoarele Windows |
 | 12 | gas64 `-exx`: crash într-o metodă cu tablouri membre după un lanț `andalso`/`orelse` | mare (crash) | **reparat** în sursă și în compilatoarele Windows |
 | 13 | fbc crapă după eroarea 276 (cast non-const pe un UDT const dat unui parametru `string`) | mică (doar pe cod greșit) | **reparat** în sursă și în compilatoarele Windows |
+| 14 | gas64: registre rămase ocupate după o procedură se amestecă în procedurile următoare | **mare** (crash / date greșite) | **reparat** în sursă și în compilatoarele Windows |
 | 10 | `boolean` **const**: `-gen gcc` dă NOT pe biți (`not true` = `true`) și `true` → 1; gas/gas64 stochează `true` ca 255 | **mare** (date greșite, fără avertisment) | **reparat** în sursă și în compilatoarele Windows; `fbc` Linux nereconstruit încă |
 
 Nu sunt bug-uri, dar merită știute: `ThreadDetach` cere `#include "fbthread.bi"`; `command()` e gol
@@ -263,3 +264,38 @@ regresie: programul de mai sus, cu `not` pe const boolean, câmp prin pointer co
 `byref as const`, pe `-gen gcc`.
 
 **Ocolire.** `(x = false)` în loc de `not x` (View3DKit `b06ebbf`).
+
+## 14. (reparat) gas64: registre rămase ocupate după o procedură
+
+**Reparat** (decembrie 2026). Găsit în View3DKit (`bugs/b01_gas64_regs_leak_between_procs.bas`, exemplul
+`navigare_win32`): cu `fbc64 -gen gas64` (fără `-exx`) `Cam.ZoomAt` crăpa cu access violation; `-gen gcc`
+era corect.
+
+**Ce se întâmpla.** Backend-ul gas64 ține minte ce registru e ocupat (`reghandle`) și îl eliberează când
+vede, în linia de asamblare emisă, că registrul a fost folosit (`reg_freeable`). Trei forme de
+instrucțiuni nu erau recunoscute, deci registrul rămânea ocupat până la sfârșitul **modulului**, fiindcă
+starea registrelor se reseta doar în `_emitbegin`, nu și la începutul fiecărei proceduri:
+
+1. `ucomisd` / `ucomiss` cu operand în memorie: `if this.a < this.b then` dădea
+   `ucomisd xmm2, 24[r11]`, iar r11 nu se elibera.
+2. registrul de index dintr-un operand în memorie (`[rbp+r11]`) se căuta doar la `mov` și `lea`:
+   `cmp QWORD PTR -2648[rbp+r11], 0` (un câmp dintr-un tablou de UDT, cu `-exx`) păstra r11.
+3. `jmp reg` (saltul după `error( n )`, la adresa întoarsă de `fb_ErrorThrowEx`) nu elibera
+   registrul, spre deosebire de `call reg`: `FB.Optional.Value()` și `FB.Result.Value()` /
+   `Failure()` lăsau r11 ocupat în orice program care le folosește.
+
+Procedurile de după „salvau” registrele moarte înaintea fiecărui apel
+(`mov QWORD PTR -N[rbp], r10/r11`), iar mai târziu sloturile lor se amestecau cu ale registrelor vii:
+în `ZoomAt`, rezultatul lui `UpDir() * k` era salvat la `-320[rbp]`, dar adunarea îl citea de la
+`-296[rbp]` (slotul unui registru mort) → pointer gunoi.
+
+**Reparația** (`ir-gas64.bas`): `reg_freeable` recunoaște `ucomisd` / `ucomiss` și registrul de index
+la orice instrucțiune; `_emitjumpptr` eliberează registrul după `jmp reg`; ca plasă de siguranță,
+`_emitprocbegin` resetează starea registrelor și a „camerelor” de salvare (`reg_resetall`) la fiecare
+procedură. Fără resetare, o cameră rămasă de la procedura anterioară putea fi potrivită după numărul de
+vreg, care repornește de la 0 în fiecare procedură. Un compilator instrumentat (registrele ocupate la
+`_emitprocend`) nu mai găsește nicio scurgere în cele 2861 de fișiere din `src/tests`, cu și fără `-exx`
+(înainte: 19 fișiere fără `-exx`, 2 cu `-exx`).
+
+Test de regresie: `src/tests/structs/float-compare-regs-leak.bas` (crapă cu compilatorul vechi, fără
+`-exx`).

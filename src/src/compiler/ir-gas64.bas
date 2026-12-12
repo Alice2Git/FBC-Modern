@@ -1053,6 +1053,10 @@ private sub reg_freeable(byref lineasm as string)
 		linstruc=5
 	elseif *schptrl=cvl("divs") then
 		linstruc=5
+	elseif *schptrl=cvl("ucom") then
+		''ucomisd / ucomiss xmmN, mem: the register used to address mem is free after
+		''(without this e.g. "ucomisd xmm2, 24[r11]" kept r11 busy until the end of the module)
+		linstruc=8
 	elseif *schptrs=cvshort("cv") then
 		if schptrb[8]=asc(" ") then
 			linstruc=9
@@ -1114,7 +1118,10 @@ private sub reg_freeable(byref lineasm as string)
 			end if
 		End If
 
-		if instruc=KMOV then ''mov can have 3 operands even 2 identical
+		''the index register of a memory operand (mov/cmp/add... QWORD PTR -8[rbp+r11]) is free
+		''after use like the base register, whatever the instruction; it was searched only for mov,
+		''so e.g. cmp QWORD PTR -2648[rbp+r11], 0 kept r11 busy until the end of the module
+		if regfound11<>-1 then ''memory operand (mov can have 3 operands even 2 identical)
 			search(asc("+"))
 			if ichar <> -1 then
 				schptrb+=ichar
@@ -1291,7 +1298,7 @@ private sub reg_freeable(byref lineasm as string)
 					end if
 				end if
 
-				if instruc=KLEA or instruc=KMOV then ''lea/mov can have 3 operands even 2 identical
+				if regfound21<>-1 then ''memory operand, any instruction (see first operand)
 					search(asc("+"))
 					if ichar <> -1 then
 						schptrb+=ichar
@@ -3161,6 +3168,24 @@ private sub hProfileProcEmitData( byval proc as FBSYMBOL ptr)
 end sub
 
 ''============================================================================
+'' All registers free, no room in use: at the start of the module and of each proc.
+'' A register still busy here leaked from the previous proc (an instruction that
+'' reg_freeable did not recognize); without the reset it was "saved" before every
+'' call of the next procs and the slots of those dead registers were mixed up with
+'' live ones (View3DKit: ucomisd xmm2, 24[r11] kept r11 busy).
+private sub reg_resetall(byval checkleak as boolean)
+	for ireg as integer = 0 to KREGUPPER
+		if checkleak andalso reghandle(ireg)<>KREGFREE andalso reghandle(ireg)<>KREGRSVD then
+			asm_info("register leaked from the previous proc="+*regstrq(ireg)+" vreg="+str(reghandle(ireg)))
+		end if
+		reghandle(ireg)=KREGFREE
+		regroom(ireg).status=KROOMFREE
+		regroom(ireg).vreg = NULL
+	next
+
+	reghandle(KREG_RBP)=KREGRSVD ''rbp ''reserved, don't use -1 as vreg could be = -1 when not a reg (var, idx, etc)
+	reghandle(KREG_RSP)=KREGRSVD ''rsp
+end sub
 
 private function _emitbegin( ) as integer
 
@@ -3194,14 +3219,7 @@ private function _emitbegin( ) as integer
 	end select
 	ctx.opereg=0
 
-	for ireg as integer = 0 to KREGUPPER
-		reghandle(ireg)=KREGFREE
-		regroom(ireg).status=KROOMFREE
-		regroom(ireg).vreg = NULL
-	next
-
-	reghandle(KREG_RBP)=KREGRSVD ''rbp ''reserved, don't use -1 as vreg could be = -1 when not a reg (var, idx, etc)
-	reghandle(KREG_RSP)=KREGRSVD ''rsp
+	reg_resetall(false)
 
 	if ctx.systemv then
 		ctx.maxstack=8388608 ''Linux default stack size 8MB for 64bit
@@ -7465,6 +7483,9 @@ private sub _emitjumpptr( byval v1 as IRVREG ptr )
 	end if
 	'asm_code("jmp ["+*regstrq(reg)+"]")
 	asm_code("jmp "+*regstrq(reg))
+	''reg_freeable frees the register of "call reg" but not of "jmp reg": without this the
+	''vreg of e.g. "error( n )" (address returned by fb_ErrorThrowEx) stayed busy
+	if reghandle(reg)=v1->reg then reghandle(reg)=KREGFREE
 end sub
 private sub _emitbranch( byval op as integer, byval label as FBSYMBOL ptr )
 	asm_info("emit branch = jmp/call (gosub) to "+*symbGetMangledName( label )+" "+Str(op)+" "+*hGetBopCode(op))
@@ -7980,6 +8001,9 @@ private sub _emitprocbegin(byval proc as FBSYMBOL ptr,byval initlabel as FBSYMBO
 	ctx.jmpvreg=KREGFREE
 	ctx.jmppass=0
 	ctx.opepass=0
+
+	''safety net: nothing from the previous proc is in a register
+	reg_resetall(true)
 
 	ctx.variadic=false
 	ctx.proc_txt=""
