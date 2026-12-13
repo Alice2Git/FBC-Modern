@@ -3492,63 +3492,109 @@ end sub
 '' declarat aligned(1) pentru că operanzii FB au doar aliniere naturală, deci gcc
 '' emite citiri/scrieri nealiniate (movups etc.). Lane-urile întregi sunt
 '' unsigned ca adunarea să se înfășoare, ca paddd, fără comportament nedefinit.
-private sub hEmitSimd _
+''
+'' Vectorii de 32 de bytes (__m256/__m256d) devin instrucțiuni AVX doar dacă gcc
+'' are AVX (-arch native pe un procesor cu AVX, sau -Wc -mavx). Fără AVX, gcc
+'' desface singur un vector de 32 de bytes, dar scrie rezultatul în memorie din
+'' bucăți de 8 bytes pe care le recitește apoi ca 16 bytes: store forwarding-ul
+'' se blochează și o buclă devine de câteva ori mai lentă decât cu __m128. De
+'' aceea, fără __AVX__, operația e scrisă explicit din două jumătăți de 16 bytes.
+private function hSimdBody _
 	( _
-		byval v1 as IRVREG ptr, _
-		byval v2 as IRVREG ptr, _
-		byval code as integer _
-	)
+		byref lanetype as string, _
+		byval lanesize as integer, _
+		byval vbytes as integer, _
+		byval parts as integer, _
+		byval code as integer, _
+		byref a as string, _
+		byref b as string _
+	) as string
 
-	dim as string lanetype, ln
-	dim as integer lanes = 4
+	dim as string ln, ak, bk
+	dim as integer scalar = astSimdCodeIsScalar( code )
 
-	select case( astSimdCodeKind( code ) )
-	case AST_SIMD_KIND_M128
-		lanetype = "float"
-	case AST_SIMD_KIND_M128D
-		lanetype = "double"
-		lanes = 2
-	case else
-		lanetype = "unsigned int"
-	end select
+	ln = "{ typedef " + lanetype + " __attribute__((vector_size(" + str( vbytes ) + "), aligned(1))) FBSIMDV; "
+	ln += "FBSIMDV* FBSIMDA = (FBSIMDV*)(" + a + "); "
 
-	ln = "{ typedef " + lanetype + " __attribute__((vector_size(16), aligned(1))) FBSIMDV; "
-	ln += "FBSIMDV* FBSIMDA = (FBSIMDV*)(" + exprFlush( exprNewVREG( v1 ) ) + "); "
-
-	'' operandul sursă ca valoare vectorială; un scalar e pus pe toate lane-urile
-	if( astSimdCodeIsScalar( code ) ) then
-		ln += lanetype + " FBSIMDS = *(" + lanetype + "*)(" + exprFlush( exprNewVREG( v2 ) ) + "); "
+	'' operandul sursă ca valori vectoriale, citit tot înainte de prima
+	'' scriere; un scalar e pus pe toate lane-urile
+	if( scalar ) then
+		ln += lanetype + " FBSIMDS = *(" + lanetype + "*)(" + b + "); "
 		ln += "FBSIMDV FBSIMDB = { FBSIMDS"
-		for i as integer = 2 to lanes
+		for i as integer = 2 to vbytes \ lanesize
 			ln += ", FBSIMDS"
 		next
 		ln += " }; "
 	else
-		ln += "FBSIMDV FBSIMDB = *(FBSIMDV*)(" + exprFlush( exprNewVREG( v2 ) ) + "); "
+		ln += "FBSIMDV* FBSIMDP = (FBSIMDV*)(" + b + "); "
+		for k as integer = 0 to parts - 1
+			ln += "FBSIMDV FBSIMDB" & k & " = FBSIMDP[" & k & "]; "
+		next
 	end if
 
-	select case( astSimdCodeOp( code ) )
-	case AST_SIMD_OP_ADD
-		ln += "*FBSIMDA = *FBSIMDA + FBSIMDB;"
-	case AST_SIMD_OP_SUB
-		ln += "*FBSIMDA = *FBSIMDA - FBSIMDB;"
-	case AST_SIMD_OP_MUL
-		ln += "*FBSIMDA = *FBSIMDA * FBSIMDB;"
-	case AST_SIMD_OP_DIV
-		ln += "*FBSIMDA = *FBSIMDA / FBSIMDB;"
-	case AST_SIMD_OP_AND
-		ln += "*FBSIMDA = *FBSIMDA & FBSIMDB;"
-	case AST_SIMD_OP_OR
-		ln += "*FBSIMDA = *FBSIMDA | FBSIMDB;"
-	case AST_SIMD_OP_XOR
-		ln += "*FBSIMDA = *FBSIMDA ^ FBSIMDB;"
-	case AST_SIMD_OP_NEG
-		ln += "*FBSIMDA = -FBSIMDB;"
-	case AST_SIMD_OP_MOV
-		ln += "*FBSIMDA = FBSIMDB;"
+	for k as integer = 0 to parts - 1
+		ak = "FBSIMDA[" & k & "]"
+		bk = iif( scalar, "FBSIMDB", "FBSIMDB" & k )
+		select case( astSimdCodeOp( code ) )
+		case AST_SIMD_OP_ADD
+			ln += ak + " = " + ak + " + " + bk + "; "
+		case AST_SIMD_OP_SUB
+			ln += ak + " = " + ak + " - " + bk + "; "
+		case AST_SIMD_OP_MUL
+			ln += ak + " = " + ak + " * " + bk + "; "
+		case AST_SIMD_OP_DIV
+			ln += ak + " = " + ak + " / " + bk + "; "
+		case AST_SIMD_OP_AND
+			ln += ak + " = " + ak + " & " + bk + "; "
+		case AST_SIMD_OP_OR
+			ln += ak + " = " + ak + " | " + bk + "; "
+		case AST_SIMD_OP_XOR
+			ln += ak + " = " + ak + " ^ " + bk + "; "
+		case AST_SIMD_OP_NEG
+			ln += ak + " = -" + bk + "; "
+		case AST_SIMD_OP_MOV
+			ln += ak + " = " + bk + "; "
+		end select
+	next
+
+	function = ln + "}"
+end function
+
+private sub hEmitSimd _
+	( _
+		byval v1 as IRVREG ptr, _
+		byval v2 as IRVREG ptr, _
+		byval code as integer, _
+		byval bytes as integer _
+	)
+
+	dim as string lanetype, a, b
+	dim as integer lanesize = any
+
+	select case( astSimdCodeKind( code ) )
+	case AST_SIMD_KIND_M128, AST_SIMD_KIND_M256
+		lanetype = "float"
+		lanesize = 4
+	case AST_SIMD_KIND_M128D, AST_SIMD_KIND_M256D
+		lanetype = "double"
+		lanesize = 8
+	case else
+		lanetype = "unsigned int"
+		lanesize = 4
 	end select
 
-	hWriteLine( ln + " }" )
+	a = exprFlush( exprNewVREG( v1 ) )
+	b = exprFlush( exprNewVREG( v2 ) )
+
+	if( bytes = 16 ) then
+		hWriteLine( hSimdBody( lanetype, lanesize, 16, 1, code, a, b ) )
+	else
+		hWriteLine( "#ifdef __AVX__", TRUE )
+		hWriteLine( hSimdBody( lanetype, lanesize, bytes, 1, code, a, b ) )
+		hWriteLine( "#else", TRUE )
+		hWriteLine( hSimdBody( lanetype, lanesize, 16, bytes \ 16, code, a, b ) )
+		hWriteLine( "#endif", TRUE )
+	end if
 
 end sub
 
@@ -3567,7 +3613,7 @@ private sub _emitMem _
 	case AST_OP_MEMMOVE
 		hWriteLine("__builtin_memcpy( " + exprFlush( exprNewVREG( v1 ) ) + ", " + exprFlush( exprNewVREG( v2 ) ) + ", " + str( cunsg( bytes ) ) + " );" )
 	case AST_OP_SIMD
-		hEmitSimd( v1, v2, fillchar )
+		hEmitSimd( v1, v2, fillchar, bytes )
 	end select
 
 end sub

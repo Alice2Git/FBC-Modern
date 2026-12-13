@@ -130,7 +130,7 @@ enum AST_OP
 	AST_OP_MEMSWAP
 	AST_OP_MEMFILL
 	AST_OP_STKCLEAR
-	AST_OP_SIMD                 '' [l] = [l] op [r] pe 16 bytes; op-ul vectorial e în mem.fillchar
+	AST_OP_SIMD                 '' [l] = [l] op [r] pe 16/32 bytes; op-ul vectorial e în mem.fillchar
 
 	AST_OP_VA_START
 	AST_OP_VA_END
@@ -152,15 +152,20 @@ enum AST_OP
 	AST_OPCODES                                 '' total
 end enum
 
-'' Tipurile SIMD built-in (__m128, __m128d, __m128i) și operațiile pe ele.
-'' Un nod AST_OP_SIMD primește în l și r adresele celor doi operanzi și
-'' scrie rezultatul în [l]; codul din mem.fillchar = astSimdCode( kind, op ).
+'' Tipurile SIMD built-in (__m128, __m128d, __m128i, __m256, __m256d) și
+'' operațiile pe ele. Un nod AST_OP_SIMD primește în l și r adresele celor doi
+'' operanzi și scrie rezultatul în [l]; codul din mem.fillchar =
+'' astSimdCode( kind, op ), iar mem.bytes e mărimea vectorului (16 sau 32).
 enum AST_SIMD_KIND
 	AST_SIMD_KIND_NONE = 0
-	AST_SIMD_KIND_M128          '' 4 x single
-	AST_SIMD_KIND_M128D         '' 2 x double
-	AST_SIMD_KIND_M128I         '' 4 x long
+	AST_SIMD_KIND_M128          '' 4 x single (SSE)
+	AST_SIMD_KIND_M128D         '' 2 x double (SSE2)
+	AST_SIMD_KIND_M128I         '' 4 x long (SSE2)
+	AST_SIMD_KIND_M256          '' 8 x single (AVX)
+	AST_SIMD_KIND_M256D         '' 4 x double (AVX)
 end enum
+
+#define astSimdKindIs256( kind ) (((kind) = AST_SIMD_KIND_M256) or ((kind) = AST_SIMD_KIND_M256D))
 
 enum AST_SIMD_OP
 	AST_SIMD_OP_ADD = 0

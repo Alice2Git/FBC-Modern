@@ -7599,6 +7599,77 @@ private sub simd_addr_to_rax(byval v as IRVREG ptr)
 end sub
 
 ''=====================================================================
+'' AST_OP_SIMD pe 32 de bytes (__m256/__m256d): [v1] = [v1] op [v2] cu AVX,
+'' nealiniat (vmovups/vmovupd). ymm0/ymm1 sunt doar temporare, ca xmm0/xmm1.
+'' Restul codului gas64 folosește SSE cu encodarea veche (movss, cvtsi2sd...);
+'' trecerea de la AVX pe 256 de biți la SSE vechi costă scump pe unele
+'' procesoare Intel dacă jumătățile de sus ale ymm rămân murdare, deci fiecare
+'' operație se încheie cu vzeroupper (nimic nu rămâne în registre între ele).
+''=====================================================================
+private sub simd_emit256(byval v1 as IRVREG ptr,byval v2 as IRVREG ptr,byval code as integer)
+	dim as string movu,sfx
+	dim as integer kind=astSimdCodeKind(code),sop=astSimdCodeOp(code)
+
+	if kind=AST_SIMD_KIND_M256 then
+		movu="vmovups "
+		sfx="ps "
+	else
+		movu="vmovupd "
+		sfx="pd "
+	end if
+
+	''sursa întâi: după ea rax rămâne adresa destinației, pentru scriere
+	simd_addr_to_rax(v2)
+	if astSimdCodeIsScalar(code) then
+		''un singur scalar, multiplicat pe lane-uri direct la citire
+		if kind=AST_SIMD_KIND_M256 then
+			asm_code("vbroadcastss ymm1, DWORD PTR [rax]",KNOALL)
+		else
+			asm_code("vbroadcastsd ymm1, QWORD PTR [rax]",KNOALL)
+		end if
+	else
+		asm_code(movu+"ymm1, YMMWORD PTR [rax]",KNOALL)
+	end if
+	simd_addr_to_rax(v1)
+
+	select case sop
+		case AST_SIMD_OP_MOV
+			asm_code(movu+"YMMWORD PTR [rax], ymm1",KNOALL)
+			asm_code("vzeroupper",KNOALL)
+			exit sub
+		case AST_SIMD_OP_NEG
+			''schimbă bitul de semn: -0.0 rămâne exact. AVX (fără AVX2) n-are
+			''operații întregi pe 256 de biți, deci masca se face pe 128 de biți
+			''și se dublează cu vinsertf128
+			asm_code("vpcmpeqd xmm0, xmm0, xmm0",KNOALL)
+			if kind=AST_SIMD_KIND_M256 then
+				asm_code("vpslld xmm0, xmm0, 31",KNOALL)
+			else
+				asm_code("vpsllq xmm0, xmm0, 63",KNOALL)
+			end if
+			asm_code("vinsertf128 ymm0, ymm0, xmm0, 1",KNOALL)
+			asm_code("vxor"+sfx+"ymm0, ymm0, ymm1",KNOALL)
+		case else
+			asm_code(movu+"ymm0, YMMWORD PTR [rax]",KNOALL)
+			select case sop
+				case AST_SIMD_OP_ADD
+					asm_code("vadd"+sfx+"ymm0, ymm0, ymm1",KNOALL)
+				case AST_SIMD_OP_SUB
+					asm_code("vsub"+sfx+"ymm0, ymm0, ymm1",KNOALL)
+				case AST_SIMD_OP_MUL
+					asm_code("vmul"+sfx+"ymm0, ymm0, ymm1",KNOALL)
+				case AST_SIMD_OP_DIV
+					asm_code("vdiv"+sfx+"ymm0, ymm0, ymm1",KNOALL)
+				case else
+					asm_error("simd: operație netratată pe 256 de biți")
+			end select
+	end select
+
+	asm_code(movu+"YMMWORD PTR [rax], ymm0",KNOALL)
+	asm_code("vzeroupper",KNOALL)
+end sub
+
+''=====================================================================
 '' AST_OP_SIMD: [v1] = [v1] op [v2] pe 16 bytes, nealiniat (movups & co.)
 '' xmm0/xmm1 sunt doar temporare în gas64 (valorile float stau în GPR)
 ''=====================================================================
@@ -7607,6 +7678,11 @@ private sub simd_emit(byval v1 as IRVREG ptr,byval v2 as IRVREG ptr,byval code a
 	dim as integer kind=astSimdCodeKind(code),sop=astSimdCodeOp(code)
 
 	asm_info("simd kind="+str(kind)+" op="+str(sop))
+
+	if astSimdKindIs256(kind) then
+		simd_emit256(v1,v2,code)
+		exit sub
+	end if
 
 	select case kind
 		case AST_SIMD_KIND_M128

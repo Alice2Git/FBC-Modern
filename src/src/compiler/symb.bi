@@ -969,6 +969,8 @@ type FB_SIMDCTX
 	m128            as FBSYMBOL ptr             '' __m128:  4 x single
 	m128d           as FBSYMBOL ptr             '' __m128d: 2 x double
 	m128i           as FBSYMBOL ptr             '' __m128i: 4 x long
+	m256            as FBSYMBOL ptr             '' __m256:  8 x single
+	m256d           as FBSYMBOL ptr             '' __m256d: 4 x double
 end type
 
 const CHAINPOOL_SIZE = 1 shl 12

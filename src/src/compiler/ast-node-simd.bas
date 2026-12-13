@@ -1,7 +1,7 @@
-'' Operatorii tipurilor SIMD built-in: __m128 (4 x single), __m128d (2 x double)
-'' și __m128i (4 x long).
+'' Operatorii tipurilor SIMD built-in: __m128 (4 x single), __m128d (2 x double),
+'' __m128i (4 x long), iar pe AVX __m256 (8 x single) și __m256d (4 x double).
 ''
-'' Tipurile sunt UDT-uri obișnuite de 16 bytes (symbCompSimdInit), deci ABI-ul,
+'' Tipurile sunt UDT-uri obișnuite de 16/32 bytes (symbCompSimdInit), deci ABI-ul,
 '' atribuirea, byval/byref și return-ul merg pe căile UDT existente. Aici se
 '' interceptează doar operatorii, înaintea căutării de operatori supraîncărcați:
 ''
@@ -46,6 +46,10 @@ function astSimdKind _
 		function = AST_SIMD_KIND_M128D
 	elseif( subtype = symb.simd.m128i ) then
 		function = AST_SIMD_KIND_M128I
+	elseif( subtype = symb.simd.m256 ) then
+		function = AST_SIMD_KIND_M256
+	elseif( subtype = symb.simd.m256d ) then
+		function = AST_SIMD_KIND_M256D
 	end if
 
 end function
@@ -60,6 +64,10 @@ private function hKindSubtype( byval kind as integer ) as FBSYMBOL ptr
 		function = symb.simd.m128
 	case AST_SIMD_KIND_M128D
 		function = symb.simd.m128d
+	case AST_SIMD_KIND_M256
+		function = symb.simd.m256
+	case AST_SIMD_KIND_M256D
+		function = symb.simd.m256d
 	case else
 		function = symb.simd.m128i
 	end select
@@ -79,6 +87,12 @@ private sub hLaneInfo _
 	case AST_SIMD_KIND_M128D
 		lanedtype = FB_DATATYPE_DOUBLE
 		lanes = 2
+	case AST_SIMD_KIND_M256
+		lanedtype = FB_DATATYPE_SINGLE
+		lanes = 8
+	case AST_SIMD_KIND_M256D
+		lanedtype = FB_DATATYPE_DOUBLE
+		lanes = 4
 	case else
 		lanedtype = FB_DATATYPE_LONG
 		lanes = 4
@@ -286,7 +300,7 @@ private function hApply _
 		n->mem.op = AST_OP_SIMD
 		n->l = astNewADDROF( dst )
 		n->r = astNewADDROF( src )
-		n->mem.bytes = 16
+		n->mem.bytes = iif( astSimdKindIs256( kind ), 32, 16 )
 		n->mem.fillchar = astSimdCode( kind, sop )
 		if( scalar ) then
 			n->mem.fillchar or= AST_SIMD_SCALAR
@@ -346,7 +360,7 @@ private function hNewDest _
 		return hToLvalue( n, pre )
 	end if
 
-	'' copiere vectorială de 16 bytes; o copiere UDT obișnuită (2 x 8 bytes)
+	'' copiere vectorială dintr-o bucată; o copiere UDT obișnuită (2/4 x 8 bytes)
 	'' urmată de citirea vectorului ar bloca store forwarding-ul
 	tmp = symbAddTempVar( FB_DATATYPE_STRUCT, hKindSubtype( kind ) )
 	pre = astNewLINK( pre, hApply( kind, AST_SIMD_OP_MOV, astNewVAR( tmp ), n, FALSE ), AST_LINK_RETURN_NONE )
@@ -566,8 +580,9 @@ function astNewSimdUOP _
 end function
 
 
-'' l = r între vectori de același tip: copiere cu o instrucțiune de 16 bytes.
-'' Copierea UDT obișnuită (2 x 8 bytes) urmată de citirea vectorului cu movups
+'' l = r între vectori de același tip: copiere cu o singură instrucțiune de
+'' 16/32 bytes. Copierea UDT obișnuită (2/4 x 8 bytes) urmată de citirea
+'' vectorului cu movups/vmovups
 '' blochează store forwarding-ul: acc = acc * w + v ar costa zeci de cicluri pe
 '' iterație în gas64. Doar pentru un r lvalue sau rezultat SIMD; un apel scrie
 '' oricum rezultatul direct în destinație.

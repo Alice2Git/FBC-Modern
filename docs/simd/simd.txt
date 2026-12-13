@@ -11,24 +11,29 @@ SIMD -- built-in vector types
 TYPES
 -----
 
-    __m128      4 x single      fields x, y, z, w
-    __m128d     2 x double      fields x, y
-    __m128i     4 x long        fields x, y, z, w
+    __m128      4 x single      fields x, y, z, w           SSE
+    __m128d     2 x double      fields x, y                 SSE2
+    __m128i     4 x long        fields x, y, z, w           SSE2
+    __m256      8 x single      fields v0, v1, ... v7       AVX
+    __m256d     4 x double      fields x, y, z, w           AVX
 
 They are built in: no #include, no keyword, nothing reserved -- the names
 follow the C convention that identifiers starting with two underscores belong
-to the implementation.
+to the implementation. A type with at most four lanes names them x, y, z, w
+(a 4D point fits one __m128 or one __m256d); __m256 has eight, v0 .. v7.
 
-Each is an ordinary 16-byte UDT with natural alignment (4 or 8). That is a
-deliberate choice:
+Each is an ordinary 16- or 32-byte UDT with natural alignment (4 or 8). That
+is a deliberate choice:
 
   - Every UDT path works unchanged: BYVAL/BYREF parameters, function results,
     arrays, fields of other types, pointers, NEW, initializers
     ( dim v as __m128 = ( 1, 2, 3, 4 ), type<__m128>( ... ) ). No ABI change.
   - FreeBASIC has no over-alignment ('field = 16' only lowers alignment), so a
     16-byte-aligned type could not be guaranteed inside another UDT anyway.
-    Every vector access is UNALIGNED (movups / movupd / movdqu), which on any
-    x86-64 CPU since 2008 costs the same as an aligned one on aligned data.
+    Every vector access is UNALIGNED (movups / movupd / movdqu, and vmovups /
+    vmovupd for the 32-byte types), which on any x86-64 CPU since 2008 costs
+    the same as an aligned one on aligned data. A 32-byte access that crosses
+    a 64-byte cache line is somewhat slower; nothing can prevent that here.
 
 Loading from and storing to arrays of scalars is a cast, not an intrinsic:
 
@@ -40,20 +45,27 @@ Loading from and storing to arrays of scalars is a cast, not an intrinsic:
 OPERATORS
 ---------
 
-                        __m128  __m128d  __m128i
-    +  -                  yes     yes      yes      (__m128i wraps, like paddd)
-    *  /                  yes     yes      no       (SSE2 has no 32-bit pmulld)
-    and  or  xor          no      no       yes
-    unary -  +            yes     yes      yes      (-0.0 stays exact)
+                        __m128  __m128d  __m128i  __m256  __m256d
+    +  -                  yes     yes      yes      yes     yes
+    *  /                  yes     yes      no       yes     yes
+    and  or  xor          no      no       yes      no      no
+    unary -  +            yes     yes      yes      yes     yes
     +=  -=  *=  /= ...    as the binary form, done in place
-    =  <>                 yes     yes      yes      (all lanes; a NaN lane is <>)
+    =  <>                 yes     yes      yes      yes     yes
+
+  - __m128i '+' and '-' wrap around, like paddd / psubd.
+  - __m128i has no '*' or '/': SSE2 has no 32-bit integer multiply (pmulld
+    is SSE4.1) and no integer divide.
+  - unary '-' flips the sign bit, so -(+0.0) is -0.0, exactly as for scalars.
+  - '=' is true when all lanes are equal; '<>' when at least one differs. A
+    NaN lane is different from everything, itself included.
 
 The other operand may be a numeric scalar (integer or floating point, either
 side): it is converted to the lane type once and applied to every lane, so
 'v * 2', '2 * v', 'v + k' and '1 / v' all work.
 
-Mixing two different vector types ('__m128 + __m128d') is a type mismatch, as
-is any operator the table above does not list.
+Mixing two different vector types ('__m128 + __m128d', '__m256 + __m128') is
+a type mismatch, as is any operator the table above does not list.
 
 The built-in operators are found BEFORE user-defined operator overloads, so a
 global 'operator +' for __m128 is never called. Operators the table leaves out
@@ -66,16 +78,50 @@ CODE GENERATION
 -gen gas64      SSE2 instructions emitted directly: movups, addps, mulps, ...
                 A scalar operand is broadcast in a register (shufps / pshufd /
                 unpcklpd), never written lane by lane to memory.
+                __m256 / __m256d: AVX instructions (vmovups, vaddps, vmulpd,
+                vbroadcastss, ...), each operation ending with vzeroupper.
 -gen gcc        GCC vector extensions on an 'aligned(1)' vector typedef, so
                 gcc chooses the instructions and keeps values in registers.
 -gen gas        (32-bit x86) and -gen llvm: no SIMD. The same operation is
                 expanded lane by lane with the ordinary scalar operators --
                 identical results, scalar speed.
 
+AVX (__m256, __m256d)
+- - - - - - - - - - -
+
+-gen gas64 emits AVX for these two types unconditionally: a program that uses
+them needs a CPU with AVX (Intel Sandy Bridge 2011, AMD Bulldozer 2011 and
+later) and stops with an illegal-instruction fault on an older one. The
+16-byte types never need more than SSE2.
+
+The rest of the gas64 code uses the legacy SSE encoding (movss, cvtsi2sd, ...).
+Going from 256-bit AVX back to legacy SSE while the upper halves of the ymm
+registers are dirty costs a large penalty on several Intel generations, so
+every 256-bit operation ends with vzeroupper. Nothing is kept in registers
+between operations, so nothing is lost.
+
+-gen gcc emits real AVX only when gcc is allowed to: '-arch native' on a CPU
+with AVX, or '-Wc -mavx' (also '-Wc -mavx2,-mfma'). Without that, the
+generated C writes each 32-byte operation as two explicit 16-byte halves
+(chosen with '#ifdef __AVX__' in the C code): gcc's own splitting of a 32-byte
+vector stores the result in 8-byte pieces and reads it back as 16 bytes, a
+store-forwarding stall that made a loop several times slower than with
+__m128. The result is the same either way.
+
+Known toolchain problem: the bundled gcc 9.3 writes AVX-512 broadcasts in
+Intel syntax as 'QWORD PTR [r8]<{1to4}>', which the bundled assembler (as
+2.34) rejects with "invalid use of register". fbc always asks gcc for Intel
+syntax, so '-arch native' on a CPU with AVX-512 (e.g. AMD Zen 4) can fail to
+assemble, '__m256d * scalar' being a typical trigger. Until the toolchain's
+gcc is replaced, add '-Wc -mno-avx512f', or use '-Wc -mavx2,-mfma' instead of
+'-arch native'.
+
 gas64 keeps every value in memory between operations (it has no register
 allocator for xmm registers), so each operation is load, operate, store. To
 avoid store-forwarding stalls, a vector copy ('a = b', or the first operand of
-'a + b') is a single 16-byte move rather than the usual 2 x 8-byte UDT copy.
+'a + b') is a single 16- or 32-byte move rather than the usual 2 or 4 x 8-byte
+UDT copy. Writing single lanes ('v.x = 1') and then using 'v' as a vector
+still pays one such stall; keep lane writes out of hot loops.
 
 Measured on a 4x4 transform of 1,000,000 points (tests in the commit that
 introduced this), against the same code written with four 'single' fields:
@@ -88,12 +134,34 @@ A loop-carried chain ('acc = acc * w + v') is bound by latency, not
 throughput: on gas64 it runs at about the speed of the scalar version, on gcc
 -O 2 about 2 x faster.
 
+AVX, measured on an AMD Ryzen 7 8840HS (Zen 4), same results to the last bit
+as the scalar code:
+
+  4x4 transform of 1,000,000 points held as 4 doubles, against 'double' fields:
+
+    -gen gas64                          __m256d 1.1 - 1.15 x    __m128d 0.8 x
+    -gen gcc -O 2                       __m256d 1.3 x           __m128d 1.3 x
+    -gen gcc -O 2 -arch native          __m256d 1.5 x           __m128d 1.8 x
+
+  SoA, x' = a*x + b*y + c*z + d over arrays of single (data in cache):
+
+    -gen gas64                          __m256 3.8 x            __m128 2.1 x
+    -gen gcc                            about 2 - 2.7 x for both (runs too
+                                        short for a finer figure)
+
+On gas64 every operation goes through memory, so the wider type pays off
+where there is much arithmetic per load: a structure-of-arrays layout (eight
+points per __m256) gains far more than one 4D point per __m256d. With two
+__m128d per point gas64 is slower than plain scalar code. The accumulation
+chain does eight lanes in about 1.2 x the time __m128 takes for four.
+
 
 NOT (YET) INCLUDED
 ------------------
 
-  - AVX: __m256 / __m256d (needs VEX encoding in gas64 and -mavx for gcc).
-  - sqrt, min, max, shuffle, horizontal add, dot product.
+  - __m256i (AVX2: 256-bit integer operations).
+  - sqrt, min, max, shuffle, horizontal add, dot product, FMA.
   - Lane-wise comparisons returning a mask (cmpltps).
-  - Keeping vectors in xmm registers across operations in gas64.
+  - Keeping vectors in xmm/ymm registers across operations in gas64.
+  - A run-time AVX check: gas64 code using __m256 simply assumes AVX.
   - Over-alignment ('align 16') for UDT fields.

@@ -10,6 +10,12 @@ Version 1.20.0
   -gen gas64 emits SSE2 directly, -gen gcc emits GCC vector extensions;
   -gen gas and -gen llvm expand the same operation lane by lane. See
   docs/simd/simd.txt.
+- SIMD: AVX vector types __m256 (8 x single, fields v0..v7) and __m256d
+  (4 x double, fields x/y/z/w), 32-byte UDTs with the same operators as
+  __m128 / __m128d. -gen gas64 emits AVX directly (vaddps, vmulpd,
+  vbroadcastss, ... and vzeroupper after each operation), so such a program
+  needs an AVX CPU. -gen gcc emits 32-byte vector extensions when gcc has AVX
+  (-arch native, -Wc -mavx) and two explicit 16-byte halves otherwise.
 - DEFER: 'defer <statement>' runs the statement on the way out of the enclosing
   SCOPE, in reverse registration order, on every path -- falling off the end,
   EXIT SUB/FUNCTION, RETURN, EXIT FOR/WHILE/DO including the multi-level forms,
