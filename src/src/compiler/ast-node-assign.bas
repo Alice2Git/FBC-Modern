@@ -501,6 +501,12 @@ function astNewASSIGN _
 		exit function
 	end if
 
+	'' vector SIMD = vector SIMD: copiere de 16 bytes cu o singură instrucțiune
+	n = astNewSimdASSIGN( l, r, options )
+	if( n ) then
+		return n
+	end if
+
 	ldfull = astGetFullType( l )
 	ldtype = typeGet( ldfull )
 	ldclass = typeGetClass( ldtype )

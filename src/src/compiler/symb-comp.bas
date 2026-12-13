@@ -1588,3 +1588,44 @@ end sub
 
 sub symbCompRTTIEnd()
 end sub
+
+''::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+'' SIMD
+''::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+
+'' Un tip SIMD e un UDT obișnuit de 16 sau 32 de bytes, cu aliniere naturală:
+'' trece prin toate căile UDT existente (ABI, byval/byref, return), iar
+'' operațiile vectoriale citesc/scriu nealiniat. Operatorii sunt în
+'' ast-node-simd.bas.
+''
+'' Lane-urile se numesc X, Y, Z, W când sunt cel mult 4 (un vec4 de puncte) și
+'' V0 .. V7 la __m256, cu 8 lane-uri.
+private function hAddSimdType _
+	( _
+		byval id as const zstring ptr, _
+		byval id_alias as const zstring ptr, _
+		byval lanedtype as integer, _
+		byval lanes as integer _
+	) as FBSYMBOL ptr
+
+	static as FBARRAYDIM dTB(0)
+	static as zstring ptr xyzw(0 to 3) = { @"X", @"Y", @"Z", @"W" }
+	static as zstring ptr vn(0 to 7) = { @"V0", @"V1", @"V2", @"V3", @"V4", @"V5", @"V6", @"V7" }
+	dim as FBSYMBOL ptr s = any
+
+	s = symbStructBegin( NULL, NULL, NULL, id, id_alias, FALSE, 0, FALSE, 0, 0 )
+	for i as integer = 0 to lanes - 1
+		symbAddField( s, iif( lanes <= 4, xyzw(i), vn(i) ), 0, dTB(), lanedtype, NULL, 0, 0, 0 )
+	next
+	symbStructEnd( s )
+
+	function = s
+end function
+
+sub symbCompSimdInit( )
+	symb.simd.m128  = hAddSimdType( "__M128" , "fb_m128$" , FB_DATATYPE_SINGLE, 4 )
+	symb.simd.m128d = hAddSimdType( "__M128D", "fb_m128d$", FB_DATATYPE_DOUBLE, 2 )
+	symb.simd.m128i = hAddSimdType( "__M128I", "fb_m128i$", FB_DATATYPE_LONG  , 4 )
+	symb.simd.m256  = hAddSimdType( "__M256" , "fb_m256$" , FB_DATATYPE_SINGLE, 8 )
+	symb.simd.m256d = hAddSimdType( "__M256D", "fb_m256d$", FB_DATATYPE_DOUBLE, 4 )
+end sub

@@ -815,6 +815,12 @@ function astNewBOP _
 
 	function = NULL
 
+	'' tipurile SIMD built-in (__m128 & co.) au operatorii lor
+	n = astNewSimdBOP( op, l, r )
+	if( n ) then
+		return n
+	end if
+
 	'' check op overloading
 	hDoGlobOpOverload( op, l, r )
 
@@ -1731,6 +1737,12 @@ function astNewSelfBOP _
 	dim as FB_ERRMSG err_num = any
 
 	function = NULL
+
+	'' tipurile SIMD built-in: operația direct pe l, fără copie
+	t = astNewSimdSelfBOP( op, l, r )
+	if( t ) then
+		return t
+	end if
 
 	'' check op overloading
 	proc = symbFindSelfBopOvlProc( op, l, r, @err_num )

@@ -32,6 +32,7 @@ pointers \
 pp \
 quirk \
 scopes \
+simd \
 string \
 structs \
 swap \

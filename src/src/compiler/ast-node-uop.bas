@@ -100,6 +100,12 @@ function astNewUOP _
 		exit function
 	end if
 
+	'' tipurile SIMD built-in (__m128 & co.)
+	n = astNewSimdUOP( op, o )
+	if( n ) then
+		return n
+	end if
+
 	'' A generic global operator is in globOpOvlTb only once instantiated, the
 	'' same as for a BOP (see hDoGlobOpOverload).  Silent if nothing fits.
 	genTryInstantiateGlobalOp( op, astGetFullType( o ), astGetSubtype( o ), _
