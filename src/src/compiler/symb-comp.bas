@@ -1588,3 +1588,37 @@ end sub
 
 sub symbCompRTTIEnd()
 end sub
+
+''::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+'' SIMD
+''::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+
+'' Un tip SIMD e un UDT obișnuit de 16 bytes, cu aliniere naturală: trece
+'' prin toate căile UDT existente (ABI, byval/byref, return), iar operațiile
+'' vectoriale citesc/scriu nealiniat. Operatorii sunt în ast-node-simd.bas.
+private function hAddSimdType _
+	( _
+		byval id as const zstring ptr, _
+		byval id_alias as const zstring ptr, _
+		byval lanedtype as integer, _
+		byval lanes as integer _
+	) as FBSYMBOL ptr
+
+	static as FBARRAYDIM dTB(0)
+	static as zstring ptr laneids(0 to 3) = { @"X", @"Y", @"Z", @"W" }
+	dim as FBSYMBOL ptr s = any
+
+	s = symbStructBegin( NULL, NULL, NULL, id, id_alias, FALSE, 0, FALSE, 0, 0 )
+	for i as integer = 0 to lanes - 1
+		symbAddField( s, laneids(i), 0, dTB(), lanedtype, NULL, 0, 0, 0 )
+	next
+	symbStructEnd( s )
+
+	function = s
+end function
+
+sub symbCompSimdInit( )
+	symb.simd.m128  = hAddSimdType( "__M128" , "fb_m128$" , FB_DATATYPE_SINGLE, 4 )
+	symb.simd.m128d = hAddSimdType( "__M128D", "fb_m128d$", FB_DATATYPE_DOUBLE, 2 )
+	symb.simd.m128i = hAddSimdType( "__M128I", "fb_m128i$", FB_DATATYPE_LONG  , 4 )
+end sub

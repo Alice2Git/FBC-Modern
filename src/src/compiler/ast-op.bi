@@ -130,6 +130,7 @@ enum AST_OP
 	AST_OP_MEMSWAP
 	AST_OP_MEMFILL
 	AST_OP_STKCLEAR
+	AST_OP_SIMD                 '' [l] = [l] op [r] pe 16 bytes; op-ul vectorial e în mem.fillchar
 
 	AST_OP_VA_START
 	AST_OP_VA_END
@@ -150,6 +151,38 @@ enum AST_OP
 
 	AST_OPCODES                                 '' total
 end enum
+
+'' Tipurile SIMD built-in (__m128, __m128d, __m128i) și operațiile pe ele.
+'' Un nod AST_OP_SIMD primește în l și r adresele celor doi operanzi și
+'' scrie rezultatul în [l]; codul din mem.fillchar = astSimdCode( kind, op ).
+enum AST_SIMD_KIND
+	AST_SIMD_KIND_NONE = 0
+	AST_SIMD_KIND_M128          '' 4 x single
+	AST_SIMD_KIND_M128D         '' 2 x double
+	AST_SIMD_KIND_M128I         '' 4 x long
+end enum
+
+enum AST_SIMD_OP
+	AST_SIMD_OP_ADD = 0
+	AST_SIMD_OP_SUB
+	AST_SIMD_OP_MUL
+	AST_SIMD_OP_DIV
+	AST_SIMD_OP_AND
+	AST_SIMD_OP_OR
+	AST_SIMD_OP_XOR
+	AST_SIMD_OP_NEG             '' [l] = -[r]
+	AST_SIMD_OP_MOV             '' [l] = [r]
+end enum
+
+'' combinat cu op: [r] e un singur scalar (single/double/long), multiplicat
+'' pe toate lane-urile în registru -- fără să fie scris lane cu lane în memorie
+'' și recitit ca vector, ceea ce ar bloca store forwarding-ul procesorului
+const AST_SIMD_SCALAR = &h80
+
+#define astSimdCode( kind, op ) (((kind) shl 8) or (op))
+#define astSimdCodeKind( code ) ((code) shr 8)
+#define astSimdCodeOp( code ) ((code) and &h7F)
+#define astSimdCodeIsScalar( code ) (((code) and AST_SIMD_SCALAR) <> 0)
 
 const AST_OP_SELFBASE = AST_OP_ASSIGN
 const AST_OP_SELFOPS  = (AST_OP_CAST - AST_OP_SELFBASE) + 1

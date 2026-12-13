@@ -1,6 +1,15 @@
 Version 1.20.0
 
 [added]
+- SIMD: built-in vector types __m128 (4 x single), __m128d (2 x double) and
+  __m128i (4 x long), with fields x/y/z/w. Each is an ordinary 16-byte UDT
+  with natural alignment, so parameters, results, arrays and pointers work
+  unchanged and there is no ABI change; vector accesses are unaligned. The
+  operators + - * / (and/or/xor for __m128i), unary -, the self-ops and = <>
+  are built in, and a numeric scalar on either side applies to every lane.
+  -gen gas64 emits SSE2 directly, -gen gcc emits GCC vector extensions;
+  -gen gas and -gen llvm expand the same operation lane by lane. See
+  docs/simd/simd.txt.
 - DEFER: 'defer <statement>' runs the statement on the way out of the enclosing
   SCOPE, in reverse registration order, on every path -- falling off the end,
   EXIT SUB/FUNCTION, RETURN, EXIT FOR/WHILE/DO including the multi-level forms,

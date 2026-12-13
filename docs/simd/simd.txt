@@ -1,0 +1,99 @@
+SIMD -- built-in vector types
+=============================
+
+    dim as __m128 p = ( 1, 2, 3, 1 )
+    dim as __m128 q = m0 * p.x + m1 * p.y + m2 * p.z + m3 * p.w   ' 4x4 transform
+
+    acc += v * 0.5              ' a scalar applies to every lane
+    if a <> b then ...          ' all lanes compared
+
+
+TYPES
+-----
+
+    __m128      4 x single      fields x, y, z, w
+    __m128d     2 x double      fields x, y
+    __m128i     4 x long        fields x, y, z, w
+
+They are built in: no #include, no keyword, nothing reserved -- the names
+follow the C convention that identifiers starting with two underscores belong
+to the implementation.
+
+Each is an ordinary 16-byte UDT with natural alignment (4 or 8). That is a
+deliberate choice:
+
+  - Every UDT path works unchanged: BYVAL/BYREF parameters, function results,
+    arrays, fields of other types, pointers, NEW, initializers
+    ( dim v as __m128 = ( 1, 2, 3, 4 ), type<__m128>( ... ) ). No ABI change.
+  - FreeBASIC has no over-alignment ('field = 16' only lowers alignment), so a
+    16-byte-aligned type could not be guaranteed inside another UDT anyway.
+    Every vector access is UNALIGNED (movups / movupd / movdqu), which on any
+    x86-64 CPU since 2008 costs the same as an aligned one on aligned data.
+
+Loading from and storing to arrays of scalars is a cast, not an intrinsic:
+
+    dim as single buf( 0 to 1023 )
+    dim as __m128 ptr p = cast( __m128 ptr, @buf( i ) )
+    *p *= 2                     ' buf(i) .. buf(i+3), any alignment
+
+
+OPERATORS
+---------
+
+                        __m128  __m128d  __m128i
+    +  -                  yes     yes      yes      (__m128i wraps, like paddd)
+    *  /                  yes     yes      no       (SSE2 has no 32-bit pmulld)
+    and  or  xor          no      no       yes
+    unary -  +            yes     yes      yes      (-0.0 stays exact)
+    +=  -=  *=  /= ...    as the binary form, done in place
+    =  <>                 yes     yes      yes      (all lanes; a NaN lane is <>)
+
+The other operand may be a numeric scalar (integer or floating point, either
+side): it is converted to the lane type once and applied to every lane, so
+'v * 2', '2 * v', 'v + k' and '1 / v' all work.
+
+Mixing two different vector types ('__m128 + __m128d') is a type mismatch, as
+is any operator the table above does not list.
+
+The built-in operators are found BEFORE user-defined operator overloads, so a
+global 'operator +' for __m128 is never called. Operators the table leaves out
+(e.g. '*' on __m128i) can still be overloaded.
+
+
+CODE GENERATION
+---------------
+
+-gen gas64      SSE2 instructions emitted directly: movups, addps, mulps, ...
+                A scalar operand is broadcast in a register (shufps / pshufd /
+                unpcklpd), never written lane by lane to memory.
+-gen gcc        GCC vector extensions on an 'aligned(1)' vector typedef, so
+                gcc chooses the instructions and keeps values in registers.
+-gen gas        (32-bit x86) and -gen llvm: no SIMD. The same operation is
+                expanded lane by lane with the ordinary scalar operators --
+                identical results, scalar speed.
+
+gas64 keeps every value in memory between operations (it has no register
+allocator for xmm registers), so each operation is load, operate, store. To
+avoid store-forwarding stalls, a vector copy ('a = b', or the first operand of
+'a + b') is a single 16-byte move rather than the usual 2 x 8-byte UDT copy.
+
+Measured on a 4x4 transform of 1,000,000 points (tests in the commit that
+introduced this), against the same code written with four 'single' fields:
+
+    -gen gas64          1.3 - 1.45 x faster
+    -gen gcc -O 2       1.9 x faster
+    -gen gcc -O 3       1.5 x faster   (gcc partly vectorizes the scalar code)
+
+A loop-carried chain ('acc = acc * w + v') is bound by latency, not
+throughput: on gas64 it runs at about the speed of the scalar version, on gcc
+-O 2 about 2 x faster.
+
+
+NOT (YET) INCLUDED
+------------------
+
+  - AVX: __m256 / __m256d (needs VEX encoding in gas64 and -mavx for gcc).
+  - sqrt, min, max, shuffle, horizontal add, dot product.
+  - Lane-wise comparisons returning a mask (cmpltps).
+  - Keeping vectors in xmm registers across operations in gas64.
+  - Over-alignment ('align 16') for UDT fields.

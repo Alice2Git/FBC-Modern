@@ -624,6 +624,38 @@ declare function astNewUOP _
 		byval o as ASTNODE ptr _
 	) as ASTNODE ptr
 
+'' ast-node-simd.bas: operatorii tipurilor __m128/__m128d/__m128i.
+'' Fiecare întoarce NULL dacă operația nu e una SIMD cunoscută, iar apelantul
+'' continuă pe calea obișnuită (operatori supraîncărcați, apoi eroare).
+declare function astSimdKind _
+	( _
+		byval dtype as integer, _
+		byval subtype as FBSYMBOL ptr _
+	) as integer
+declare function astNewSimdBOP _
+	( _
+		byval op as integer, _
+		byval l as ASTNODE ptr, _
+		byval r as ASTNODE ptr _
+	) as ASTNODE ptr
+declare function astNewSimdSelfBOP _
+	( _
+		byval op as integer, _
+		byval l as ASTNODE ptr, _
+		byval r as ASTNODE ptr _
+	) as ASTNODE ptr
+declare function astNewSimdUOP _
+	( _
+		byval op as integer, _
+		byval o as ASTNODE ptr _
+	) as ASTNODE ptr
+declare function astNewSimdASSIGN _
+	( _
+		byval l as ASTNODE ptr, _
+		byval r as ASTNODE ptr, _
+		byval options as AST_OPOPT _
+	) as ASTNODE ptr
+
 declare function astConstEqZero( byval n as ASTNODE ptr ) as integer
 declare function astConstGeZero( byval n as ASTNODE ptr ) as integer
 declare function astIsConst0OrMinus1( byval n as ASTNODE ptr ) as integer

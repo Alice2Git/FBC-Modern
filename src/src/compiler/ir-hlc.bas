@@ -3488,6 +3488,70 @@ private sub _emitJmpTb _
 
 end sub
 
+'' AST_OP_SIMD: [v1] = [v1] op [v2] cu extensiile vectoriale gcc. Tipul vector e
+'' declarat aligned(1) pentru că operanzii FB au doar aliniere naturală, deci gcc
+'' emite citiri/scrieri nealiniate (movups etc.). Lane-urile întregi sunt
+'' unsigned ca adunarea să se înfășoare, ca paddd, fără comportament nedefinit.
+private sub hEmitSimd _
+	( _
+		byval v1 as IRVREG ptr, _
+		byval v2 as IRVREG ptr, _
+		byval code as integer _
+	)
+
+	dim as string lanetype, ln
+	dim as integer lanes = 4
+
+	select case( astSimdCodeKind( code ) )
+	case AST_SIMD_KIND_M128
+		lanetype = "float"
+	case AST_SIMD_KIND_M128D
+		lanetype = "double"
+		lanes = 2
+	case else
+		lanetype = "unsigned int"
+	end select
+
+	ln = "{ typedef " + lanetype + " __attribute__((vector_size(16), aligned(1))) FBSIMDV; "
+	ln += "FBSIMDV* FBSIMDA = (FBSIMDV*)(" + exprFlush( exprNewVREG( v1 ) ) + "); "
+
+	'' operandul sursă ca valoare vectorială; un scalar e pus pe toate lane-urile
+	if( astSimdCodeIsScalar( code ) ) then
+		ln += lanetype + " FBSIMDS = *(" + lanetype + "*)(" + exprFlush( exprNewVREG( v2 ) ) + "); "
+		ln += "FBSIMDV FBSIMDB = { FBSIMDS"
+		for i as integer = 2 to lanes
+			ln += ", FBSIMDS"
+		next
+		ln += " }; "
+	else
+		ln += "FBSIMDV FBSIMDB = *(FBSIMDV*)(" + exprFlush( exprNewVREG( v2 ) ) + "); "
+	end if
+
+	select case( astSimdCodeOp( code ) )
+	case AST_SIMD_OP_ADD
+		ln += "*FBSIMDA = *FBSIMDA + FBSIMDB;"
+	case AST_SIMD_OP_SUB
+		ln += "*FBSIMDA = *FBSIMDA - FBSIMDB;"
+	case AST_SIMD_OP_MUL
+		ln += "*FBSIMDA = *FBSIMDA * FBSIMDB;"
+	case AST_SIMD_OP_DIV
+		ln += "*FBSIMDA = *FBSIMDA / FBSIMDB;"
+	case AST_SIMD_OP_AND
+		ln += "*FBSIMDA = *FBSIMDA & FBSIMDB;"
+	case AST_SIMD_OP_OR
+		ln += "*FBSIMDA = *FBSIMDA | FBSIMDB;"
+	case AST_SIMD_OP_XOR
+		ln += "*FBSIMDA = *FBSIMDA ^ FBSIMDB;"
+	case AST_SIMD_OP_NEG
+		ln += "*FBSIMDA = -FBSIMDB;"
+	case AST_SIMD_OP_MOV
+		ln += "*FBSIMDA = FBSIMDB;"
+	end select
+
+	hWriteLine( ln + " }" )
+
+end sub
+
 private sub _emitMem _
 	( _
 		byval op as integer, _
@@ -3502,6 +3566,8 @@ private sub _emitMem _
 		hWriteLine("__builtin_memset( " + exprFlush( exprNewVREG( v1 ) ) + ", " + str(fillchar) + ", " + exprFlush( exprNewVREG( v2 ) ) + " );" )
 	case AST_OP_MEMMOVE
 		hWriteLine("__builtin_memcpy( " + exprFlush( exprNewVREG( v1 ) ) + ", " + exprFlush( exprNewVREG( v2 ) ) + ", " + str( cunsg( bytes ) ) + " );" )
+	case AST_OP_SIMD
+		hEmitSimd( v1, v2, fillchar )
 	end select
 
 end sub

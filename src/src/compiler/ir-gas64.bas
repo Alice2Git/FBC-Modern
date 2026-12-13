@@ -7567,6 +7567,120 @@ private sub _emitjmptb _
 	end if
 
 end sub
+''=====================================================================
+'' AST_OP_SIMD: pune în rax adresa ținută de vreg-ul v (rax nu e în reg_prio,
+'' deci e liber între operațiile IR)
+''=====================================================================
+private sub simd_addr_to_rax(byval v as IRVREG ptr)
+	dim as string op1,op3
+
+	select case v->typ
+		case IR_VREGTYPE_REG
+			asm_code("mov rax, "+*regstrq(reg_findreal(v->reg)),KNOOPTIM)
+		case IR_VREGTYPE_VAR ''variabila conține adresa
+			if symbIsStatic(v->sym) Or symbisshared(v->sym) then
+				asm_code("mov rax, "+*symbGetMangledName(v->sym)+"[rip+"+Str(v->ofs)+"]",KNOOPTIM)
+			else
+				asm_code("mov rax, "+Str(v->ofs)+"[rbp]",KNOOPTIM)
+			end if
+		case IR_VREGTYPE_OFS ''adresa unui simbol static
+			asm_code("lea rax, "+*symbGetMangledName(v->sym)+"[rip+"+str(v->ofs)+"]",KNOOPTIM)
+		case IR_VREGTYPE_PTR ''adresa e în memorie la ofs[reg]
+			asm_code("mov rax, "+Str(v->ofs)+"["+*regstrq(reg_findreal(v->vidx->reg))+"]",KNOOPTIM)
+		case IR_VREGTYPE_IDX ''adresa e un element de tablou
+			prepare_idx(v,op1,op3)
+			if op3<>"" then emitop3_op4(op3)
+			asm_code("mov rax, "+op1,KNOOPTIM)
+		case IR_VREGTYPE_IMM
+			asm_code("mov rax, "+str(v->value.i),KNOOPTIM)
+		case else
+			asm_error("simd: tip de vreg netratat pentru adresă")
+	end select
+end sub
+
+''=====================================================================
+'' AST_OP_SIMD: [v1] = [v1] op [v2] pe 16 bytes, nealiniat (movups & co.)
+'' xmm0/xmm1 sunt doar temporare în gas64 (valorile float stau în GPR)
+''=====================================================================
+private sub simd_emit(byval v1 as IRVREG ptr,byval v2 as IRVREG ptr,byval code as integer)
+	dim as string movu,simdins
+	dim as integer kind=astSimdCodeKind(code),sop=astSimdCodeOp(code)
+
+	asm_info("simd kind="+str(kind)+" op="+str(sop))
+
+	select case kind
+		case AST_SIMD_KIND_M128
+			movu="movups "
+		case AST_SIMD_KIND_M128D
+			movu="movupd "
+		case else
+			movu="movdqu "
+	end select
+
+	select case sop
+		case AST_SIMD_OP_ADD
+			simdins=*iif(kind=AST_SIMD_KIND_M128,@"addps ",iif(kind=AST_SIMD_KIND_M128D,@"addpd ",@"paddd "))
+		case AST_SIMD_OP_SUB
+			simdins=*iif(kind=AST_SIMD_KIND_M128,@"subps ",iif(kind=AST_SIMD_KIND_M128D,@"subpd ",@"psubd "))
+		case AST_SIMD_OP_MUL
+			simdins=*iif(kind=AST_SIMD_KIND_M128,@"mulps ",@"mulpd ")
+		case AST_SIMD_OP_DIV
+			simdins=*iif(kind=AST_SIMD_KIND_M128,@"divps ",@"divpd ")
+		case AST_SIMD_OP_AND
+			simdins="pand "
+		case AST_SIMD_OP_OR
+			simdins="por "
+		case AST_SIMD_OP_XOR
+			simdins="pxor "
+	end select
+
+	''sursa întâi: după ea rax rămâne adresa destinației, pentru scriere
+	simd_addr_to_rax(v2)
+	if astSimdCodeIsScalar(code) then
+		''un singur scalar, multiplicat pe lane-uri în registru
+		select case kind
+			case AST_SIMD_KIND_M128
+				asm_code("movss xmm1, DWORD PTR [rax]",KNOALL)
+				asm_code("shufps xmm1, xmm1, 0",KNOALL)
+			case AST_SIMD_KIND_M128D
+				asm_code("movsd xmm1, QWORD PTR [rax]",KNOALL)
+				asm_code("unpcklpd xmm1, xmm1",KNOALL)
+			case else
+				asm_code("movd xmm1, DWORD PTR [rax]",KNOALL)
+				asm_code("pshufd xmm1, xmm1, 0",KNOALL)
+		end select
+	else
+		asm_code(movu+"xmm1, XMMWORD PTR [rax]",KNOALL)
+	end if
+	simd_addr_to_rax(v1)
+
+	if sop=AST_SIMD_OP_MOV then
+		asm_code(movu+"XMMWORD PTR [rax], xmm1",KNOALL)
+		exit sub
+	end if
+
+	if sop=AST_SIMD_OP_NEG then
+		select case kind
+			case AST_SIMD_KIND_M128 ''schimbă bitul de semn: -0.0 rămâne exact
+				asm_code("pcmpeqd xmm0, xmm0",KNOALL)
+				asm_code("pslld xmm0, 31",KNOALL)
+				asm_code("xorps xmm0, xmm1",KNOALL)
+			case AST_SIMD_KIND_M128D
+				asm_code("pcmpeqd xmm0, xmm0",KNOALL)
+				asm_code("psllq xmm0, 63",KNOALL)
+				asm_code("xorpd xmm0, xmm1",KNOALL)
+			case else
+				asm_code("pxor xmm0, xmm0",KNOALL)
+				asm_code("psubd xmm0, xmm1",KNOALL)
+		end select
+	else
+		asm_code(movu+"xmm0, XMMWORD PTR [rax]",KNOALL)
+		asm_code(simdins+"xmm0, xmm1",KNOALL)
+	end if
+
+	asm_code(movu+"XMMWORD PTR [rax], xmm0",KNOALL)
+end sub
+
 private sub _emitmem(byval op as integer,byval v1 as IRVREG ptr,byval v2 as IRVREG ptr,byval bytes as longint,byval fillchar as integer)
 
 	dim as string op1,op2,op3,instruc="mov "
@@ -7574,6 +7688,9 @@ private sub _emitmem(byval op as integer,byval v1 as IRVREG ptr,byval v2 as IRVR
 	dim as integer desttyp=KUSE_MOV,srctyp=KUSE_MOV,regsrc
 
 	select case( op )
+		case AST_OP_SIMD ''========================== SIMD ===========================
+			simd_emit(v1,v2,fillchar)
+
 		case AST_OP_MEMFILL ''========================== MEMFILL ===========================
 			asm_info("memfill " + vregPretty( v1 ))
 			asm_info("v1="+vregdumpfull(v1))

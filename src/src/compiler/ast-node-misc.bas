@@ -866,6 +866,7 @@ dim shared dbg_astNodeOpNames( 0 to AST_OPCODES - 1 ) as NameInfo = _
 	( /' @"AST_OP_MEMSWAP"         , '/ @"MEMSWAP"      /' , 0 '/ ), _
 	( /' @"AST_OP_MEMFILL"         , '/ @"MEMFILL"      /' , 0 '/ ), _
 	( /' @"AST_OP_STKCLEAR"        , '/ @"STKCLEAR"     /' , 0 '/ ), _
+	( /' @"AST_OP_SIMD"            , '/ @"SIMD"         /' , 0 '/ ), _
 	( /' @"AST_OP_VA_START"        , '/ @"VA_START"     /' , 0 '/ ), _
 	( /' @"AST_OP_VA_END"          , '/ @"VA_END"       /' , 0 '/ ), _
 	( /' @"AST_OP_VA_COPY"         , '/ @"VA_COPY"      /' , 0 '/ ), _

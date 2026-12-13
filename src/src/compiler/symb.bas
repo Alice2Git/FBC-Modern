@@ -39,6 +39,7 @@ declare sub         symbCompInit        ( )
 declare sub         symbCompEnd         ( )
 
 declare sub         symbCompRTTIInit    ( )
+declare sub         symbCompSimdInit    ( )
 
 declare sub         symbCompRTTIEnd     ( )
 
@@ -169,6 +170,9 @@ sub symbInit _
 
 	''
 	symbCompRTTIInit( )
+
+	''
+	symbCompSimdInit( )
 
 	''
 	symbKeywordConstsInit( )

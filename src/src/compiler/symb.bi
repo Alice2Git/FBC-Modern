@@ -964,6 +964,13 @@ type FB_RTTICTX
 	fb_object       as FBSYMBOL ptr
 End Type
 
+'' tipurile SIMD built-in, create în symbInit() (vezi symbCompSimdInit)
+type FB_SIMDCTX
+	m128            as FBSYMBOL ptr             '' __m128:  4 x single
+	m128d           as FBSYMBOL ptr             '' __m128d: 2 x double
+	m128i           as FBSYMBOL ptr             '' __m128i: 4 x long
+end type
+
 const CHAINPOOL_SIZE = 1 shl 12
 
 type SYMBCTX
@@ -1033,6 +1040,7 @@ type SYMBCTX
 	fbarraydim_ubound   as integer              '' offsetof( FBARRAYDIM, ubound )
 
 	rtti            as FB_RTTICTX
+	simd            as FB_SIMDCTX
 end type
 
 type SYMB_DATATYPE
