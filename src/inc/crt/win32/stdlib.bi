@@ -24,12 +24,16 @@
 #define _MAX_EXT 256
 
 extern "c"
-extern import _argc alias "_argc" as long
-extern import _argv alias "_argv" as byte ptr ptr
-extern import __mbcur_max alias "__mbcur_max" as long ptr
-extern import __sys_nerr alias "_sys_nerr" as long ptr
-extern import sys_errlist alias "sys_errlist" as byte ptr ptr ptr
-extern import _fmode alias "_fmode" as long ptr
+'' The data msvcrt exports under these names (int __argc, char **__argv,
+'' int __mb_cur_max, int _sys_nerr, char *_sys_errlist[], int _fmode).
+'' _sys_errlist is an array: this is its first element, (@_sys_errlist)[n]
+'' is the message of error n.
+extern import __argc alias "__argc" as long
+extern import __argv alias "__argv" as zstring ptr ptr
+extern import __mb_cur_max alias "__mb_cur_max" as long
+extern import _sys_nerr alias "_sys_nerr" as long
+extern import _sys_errlist alias "_sys_errlist" as zstring ptr
+extern import _fmode alias "_fmode" as long
 
 type _onexit_t as function() as long
 

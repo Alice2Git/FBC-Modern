@@ -71,6 +71,10 @@ type FBTOKEN
 
 	after_space     as integer
 
+	'' The source line the token started on -- maintained only while replaying
+	'' a generic or lambda body, where lexLineNum( ) reports it (see there).
+	linenum         as integer
+
 	next            as FBTOKEN ptr
 end type
 
@@ -90,6 +94,11 @@ end enum
 '' on top of a live file being parsed, so both inherit its position state.
 #define lexCtxIsInMemory( k ) (((k) = LEX_TKCTX_CONTEXT_EVAL) orelse ((k) = LEX_TKCTX_CONTEXT_GENERIC))
 
+'' Line mark in replay text: LEX_LINEMARK + decimal line + LEX_LINEMARK.  Only a
+'' LEX_TKCTX_CONTEXT_GENERIC lexer reads it, as white space that sets the line
+'' of what follows -- see genLineMark( ).
+const LEX_LINEMARK = 1
+
 type LEX_TKCTX
 	tokenTB(0 to FB_LEX_MAXK) as FBTOKEN
 	k               as integer                  '' look ahead cnt (1..MAXK)
@@ -102,6 +111,7 @@ type LEX_TKCTX
 	lahdchar2       as uinteger                 '' look ahead second char
 
 	linenum         as integer
+	replayline      as integer                  '' LEX_TKCTX_CONTEXT_GENERIC: line of the next char
 	lasttk_id       as integer
 
 	reclevel        as integer                  '' PP recursion
@@ -178,6 +188,8 @@ declare sub lexInit _
 declare sub lexEnd _
 	( _
 	)
+
+declare function lexLineNum( ) as integer
 
 declare sub lexPushCtx _
 	( _
@@ -289,7 +301,6 @@ declare function hMatch _
 '' macros
 ''
 
-#define lexLineNum( ) lex.ctx->linenum
 
 #define lexGetLastToken( ) lex.ctx->lasttk_id
 
@@ -308,6 +319,8 @@ declare function hMatch _
 #define lexGetSuffixChar( ) lex.ctx->head->suffixchar
 
 #define lexGetLiteralHasSuffix( ) lex.ctx->head->hassuffix
+
+#define lexGetAfterSpace( ) lex.ctx->head->after_space
 
 #define lexGetHead( ) lex.ctx->head
 

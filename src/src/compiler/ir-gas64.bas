@@ -399,6 +399,7 @@ type ASM64_REGROOM
 	status as integer               '' KROOMFREE, KROOMMARKED, KROOMUSED
 	vreg as ASM64_SAVEDREG ptr   '' pointer to the spilled vreg
 	savvreg as INTEGER           '' save vreg for KROOMMARKED case
+	spillabel as FBSYMBOL ptr    '' ctx.labelbranch2 when the register was spilled (KROOMUSED)
 end type
 
 dim shared as ASM64_REGROOM regroom(KREGUPPER+2)
@@ -1052,6 +1053,10 @@ private sub reg_freeable(byref lineasm as string)
 		linstruc=5
 	elseif *schptrl=cvl("divs") then
 		linstruc=5
+	elseif *schptrl=cvl("ucom") then
+		''ucomisd / ucomiss xmmN, mem: the register used to address mem is free after
+		''(without this e.g. "ucomisd xmm2, 24[r11]" kept r11 busy until the end of the module)
+		linstruc=8
 	elseif *schptrs=cvshort("cv") then
 		if schptrb[8]=asc(" ") then
 			linstruc=9
@@ -1113,7 +1118,10 @@ private sub reg_freeable(byref lineasm as string)
 			end if
 		End If
 
-		if instruc=KMOV then ''mov can have 3 operands even 2 identical
+		''the index register of a memory operand (mov/cmp/add... QWORD PTR -8[rbp+r11]) is free
+		''after use like the base register, whatever the instruction; it was searched only for mov,
+		''so e.g. cmp QWORD PTR -2648[rbp+r11], 0 kept r11 busy until the end of the module
+		if regfound11<>-1 then ''memory operand (mov can have 3 operands even 2 identical)
 			search(asc("+"))
 			if ichar <> -1 then
 				schptrb+=ichar
@@ -1290,7 +1298,7 @@ private sub reg_freeable(byref lineasm as string)
 					end if
 				end if
 
-				if instruc=KLEA or instruc=KMOV then ''lea/mov can have 3 operands even 2 identical
+				if regfound21<>-1 then ''memory operand, any instruction (see first operand)
 					search(asc("+"))
 					if ichar <> -1 then
 						schptrb+=ichar
@@ -2203,6 +2211,7 @@ private sub reg_spilling(byval regspilled as integer)
 	if( regroom(regspilled).status = KROOMMARKED ) then
 		regroom(regspilled).vreg = v
 		regroom(regspilled).status = KROOMUSED
+		regroom(regspilled).spillabel = ctx.labelbranch2
 	end if
 
 	''track inside branch to restore registers later
@@ -2349,7 +2358,13 @@ private sub reg_branch(byval label as FBSYMBOL ptr )
 		asm_code(*symbGetMangledName( label )+":")
 		''handling second branch after first one so spilling registers
 		for ireg as integer = 1 to KREGUPPER
-			if( regroom(ireg).status = KROOMUSED ) then
+			''Only a register spilled in THIS label's first branch.  One spilled
+			''under an earlier mark (still pending when a jump to the function's
+			''exit made the branch look like an IF/ELSE) was spilled BEFORE the
+			''jump to this label: it may have been reused and clobbered by a call
+			''since, and storing it again overwrote the good copy (gas64 -exx:
+			''array bound checks in a method after an andalso/orelse chain).
+			if( regroom(ireg).status = KROOMUSED ) andalso ( regroom(ireg).spillabel = label ) then
 				''put in memory as in the branch 1
 				asm_info("spilling register to mimic branch1="+*regstrq(ireg)+" already saved vreg="+str(regroom(ireg).vreg->sdvreg)+" from room="+str(regroom(ireg).vreg->id))
 				asm_code("mov QWORD PTR "+str(regroom(ireg).vreg->sdoffset)+"[rbp], "+*regstrq(ireg))
@@ -2523,11 +2538,14 @@ private sub memfill(byval bytestofill as Integer,byref dst as string,byval dtyp 
 			reg_allowed(false)
 			if ctx.systemv then
 				''if rdi, rsi or rdx are used moved to another register
+				'' when the destination itself is in a moved register, use the new register:
+				'' the old one is free now and the peephole optimizer may drop its last write
 				if reghandle(KREG_RDI)<>KREGFREE and reghandle(KREG_RDI)<>KREGLOCK then
 					vreg=reghandle(KREG_RDI)
 					tempreg=reg_findfree(vreg)
 					reghandle(KREG_RDI)=KREGFREE
 					asm_code("mov "+*regstrq(tempreg)+", "+*regstrq(KREG_RDI))
+					if regdst=*regstrq(KREG_RDI) then regdst=*regstrq(tempreg)
 				end if
 
 				if reghandle(KREG_RSI)<>KREGFREE and reghandle(KREG_RSI)<>KREGLOCK then
@@ -2535,6 +2553,7 @@ private sub memfill(byval bytestofill as Integer,byref dst as string,byval dtyp 
 					tempreg=reg_findfree(vreg)
 					reghandle(KREG_RSI)=KREGFREE
 					asm_code("mov "+*regstrq(tempreg)+", "+*regstrq(KREG_RSI))
+					if regdst=*regstrq(KREG_RSI) then regdst=*regstrq(tempreg)
 				end if
 
 				if reghandle(KREG_RDX)<>KREGFREE and reghandle(KREG_RDX)<>KREGLOCK then
@@ -2542,6 +2561,7 @@ private sub memfill(byval bytestofill as Integer,byref dst as string,byval dtyp 
 					tempreg=reg_findfree(vreg)
 					reghandle(KREG_RDX)=KREGFREE
 					asm_code("mov "+*regstrq(tempreg)+", "+*regstrq(KREG_RDX))
+					if regdst=*regstrq(KREG_RDX) then regdst=*regstrq(tempreg)
 				end if
 
 				asm_code("mov rdi, "+regdst)
@@ -2549,11 +2569,13 @@ private sub memfill(byval bytestofill as Integer,byref dst as string,byval dtyp 
 				asm_code("mov rdx, "+Str(nbbytes),KNOALL)
 			else
 				''if rcx, rdx or r8 are used moved to another register
+				'' (and the destination follows its register, see the systemv case)
 				if reghandle(KREG_RCX)<>KREGFREE and reghandle(KREG_RCX)<>KREGLOCK then
 					vreg=reghandle(KREG_RCX)
 					tempreg=reg_findfree(vreg)
 					reghandle(KREG_RCX)=KREGFREE
 					asm_code("mov "+*regstrq(tempreg)+", "+*regstrq(KREG_RCX))
+					if regdst=*regstrq(KREG_RCX) then regdst=*regstrq(tempreg)
 				end if
 
 				if reghandle(KREG_RDX)<>KREGFREE and reghandle(KREG_RDX)<>KREGLOCK then
@@ -2561,6 +2583,7 @@ private sub memfill(byval bytestofill as Integer,byref dst as string,byval dtyp 
 					tempreg=reg_findfree(vreg)
 					reghandle(KREG_RDX)=KREGFREE
 					asm_code("mov "+*regstrq(tempreg)+", "+*regstrq(KREG_RDX))
+					if regdst=*regstrq(KREG_RDX) then regdst=*regstrq(tempreg)
 				end if
 
 				if reghandle(KREG_R8)<>KREGFREE and reghandle(KREG_R8)<>KREGLOCK then
@@ -2568,6 +2591,7 @@ private sub memfill(byval bytestofill as Integer,byref dst as string,byval dtyp 
 					tempreg=reg_findfree(vreg)
 					reghandle(KREG_R8)=KREGFREE
 					asm_code("mov "+*regstrq(tempreg)+", "+*regstrq(KREG_R8))
+					if regdst=*regstrq(KREG_R8) then regdst=*regstrq(tempreg)
 				end if
 
 				asm_code("mov rcx, "+regdst)
@@ -3144,6 +3168,24 @@ private sub hProfileProcEmitData( byval proc as FBSYMBOL ptr)
 end sub
 
 ''============================================================================
+'' All registers free, no room in use: at the start of the module and of each proc.
+'' A register still busy here leaked from the previous proc (an instruction that
+'' reg_freeable did not recognize); without the reset it was "saved" before every
+'' call of the next procs and the slots of those dead registers were mixed up with
+'' live ones (View3DKit: ucomisd xmm2, 24[r11] kept r11 busy).
+private sub reg_resetall(byval checkleak as boolean)
+	for ireg as integer = 0 to KREGUPPER
+		if checkleak andalso reghandle(ireg)<>KREGFREE andalso reghandle(ireg)<>KREGRSVD then
+			asm_info("register leaked from the previous proc="+*regstrq(ireg)+" vreg="+str(reghandle(ireg)))
+		end if
+		reghandle(ireg)=KREGFREE
+		regroom(ireg).status=KROOMFREE
+		regroom(ireg).vreg = NULL
+	next
+
+	reghandle(KREG_RBP)=KREGRSVD ''rbp ''reserved, don't use -1 as vreg could be = -1 when not a reg (var, idx, etc)
+	reghandle(KREG_RSP)=KREGRSVD ''rsp
+end sub
 
 private function _emitbegin( ) as integer
 
@@ -3177,14 +3219,7 @@ private function _emitbegin( ) as integer
 	end select
 	ctx.opereg=0
 
-	for ireg as integer = 0 to KREGUPPER
-		reghandle(ireg)=KREGFREE
-		regroom(ireg).status=KROOMFREE
-		regroom(ireg).vreg = NULL
-	next
-
-	reghandle(KREG_RBP)=KREGRSVD ''rbp ''reserved, don't use -1 as vreg could be = -1 when not a reg (var, idx, etc)
-	reghandle(KREG_RSP)=KREGRSVD ''rsp
+	reg_resetall(false)
 
 	if ctx.systemv then
 		ctx.maxstack=8388608 ''Linux default stack size 8MB for 64bit
@@ -3262,6 +3297,63 @@ private sub hAddGlobalCtorDtor( byval proc as FBSYMBOL ptr )
 		asm_section(".text")
 	end if
 end sub
+''gas64 pe win64: o variabila EXTERN poate sta intr-un DLL (de exemplu _environ din
+''msvcrt), la peste 2 GB de cod, unde un operand X[rip] nu ajunge. Ca gcc, adresa ei
+''se citeste dintr-un pointer .refptr.X, completat de ld prin auto-import. Intoarce
+''un registru cu adresa lui s, sau NULL daca s se adreseaza direct.
+function irGas64ExternAddr( byval s as FBSYMBOL ptr ) as IRVREG ptr
+	static as zstring * FB_MAXINTNAMELEN+1 id
+	static as FBARRAYDIM dTB(0)
+
+	function = NULL
+	if( env.clopt.backend <> FB_BACKEND_GAS64 ) then exit function
+	select case env.clopt.target
+	case FB_COMPTARGET_WIN32, FB_COMPTARGET_CYGWIN
+	case else
+		exit function
+	end select
+	if( s = NULL ) then exit function
+	if( symbIsVar( s ) = FALSE ) then exit function
+	if( (symbIsExtern( s ) = FALSE) or symbIsImport( s ) ) then exit function
+
+	dim as string mangled = *symbGetMangledName( s )
+	if( left( mangled, 8 ) = ".refptr." ) then exit function
+	''nume prea lung pentru un id intern: ramane adresarea directa, ca inainte
+	if( len( mangled ) > FB_MAXINTNAMELEN - 6 ) then exit function
+
+	id = "{fbrp}" + mangled
+	dim as FBSYMBOL ptr rp = symbLookupByNameAndClass( @symbGetGlobalNamespc( ), @id, FB_SYMBCLASS_VAR, TRUE, FALSE )
+	if( rp = NULL ) then
+		''EXTERN: nu i se aloca loc; hEmitRefptr ii scrie definitia la sfarsit
+		rp = symbAddVar( @id, @id, FB_DATATYPE_INTEGER, NULL, env.pointersize, 0, dTB(), _
+		                 FB_SYMBATTRIB_SHARED or FB_SYMBATTRIB_EXTERN, _
+		                 FB_SYMBOPT_MOVETOGLOB or FB_SYMBOPT_PRESERVECASE or FB_SYMBOPT_NODUPCHECK )
+		if( rp->id.mangled ) then
+			ZstrFree( rp->id.mangled )
+		end if
+		rp->id.mangled = ZStrAllocate( len( mangled ) + 8 )
+		*rp->id.mangled = ".refptr." + mangled
+	end if
+	symbSetIsAccessed( rp )
+
+	dim as IRVREG ptr vv = irAllocVrVar( typeAddrOf( symbGetFullType( s ) ), symbGetSubtype( s ), rp, 0 )
+	dim as IRVREG ptr vp = irAllocVreg( typeAddrOf( symbGetFullType( s ) ), symbGetSubtype( s ) )
+	irEmitADDR( AST_OP_DEREF, vv, vp )
+	function = vp
+end function
+
+''definitia unui pointer .refptr.X, ca la gcc: linkonce, deci un singur exemplar la legare
+private sub hEmitRefptr( byval sym as FBSYMBOL ptr )
+	if( sym->id.mangled = NULL ) then exit sub
+	if( left( *sym->id.mangled, 8 ) <> ".refptr." ) then exit sub
+	dim as string rname = *sym->id.mangled
+	asm_code(".section .rdata$"+rname+",""dr""")
+	asm_code(".globl "+rname)
+	asm_code(".linkonce discard")
+	asm_code(rname+":")
+	asm_code(".quad "+mid(rname,9))
+end sub
+
 private sub _emitend( )
 	ctx.section = SECTION_FOOT
 
@@ -3272,6 +3364,8 @@ private sub _emitend( )
 	irForEachDataStmt( @hEmitVariable )
 	'' Global arrays for global ctors/dtors
 	symbForEachGlobal( FB_SYMBCLASS_PROC, @hAddGlobalCtorDtor )
+	''pointerii .refptr ai variabilelor EXTERN (irGas64ExternAddr)
+	symbForEachGlobal( FB_SYMBCLASS_VAR, @hEmitRefptr )
 
 	''if float rounding is used check sse4_1 for using roundsd/roundss
 	if ctx.roundfloat=true then
@@ -3326,6 +3420,13 @@ private sub _emitend( )
 		dbg_emitstab()
 		dbg_emitstr()
 	end if
+
+	''ELF: declare a non-executable stack, as gcc does for -gen gcc; without the
+	''note, ld warns "missing .note.GNU-stack section implies executable stack"
+	select case as const env.clopt.target
+	case FB_COMPTARGET_LINUX, FB_COMPTARGET_FREEBSD
+		asm_code(".section .note.GNU-stack,"""",@progbits")
+	end select
 
 	' flush all sections to file
 	if( put( #env.outf.num, , ctx.head_txt ) <> 0 ) then
@@ -3916,6 +4017,13 @@ private sub _setvregdatatype(byval v as IRVREG ptr,byval dtype as integer,byval 
 	asm_info("dtype/subtype="+typedumpToStr(dtype,subtype))
 	asm_info("dtype/subtype="+typedumpToStr(v->dtype,v->subtype))
 	dim as IRVREG ptr temp0 = Any
+	'' Only the CONST bits differ (e.g. cdbl() on a CONST DOUBLE): same layout,
+	'' nothing to convert, just retype.  Going through _EmitConvert here made
+	'' 'const double -> double' a single -> double conversion (TestKit b02).
+	if( (typeGetDtAndPtrOnly( v->dtype ) = typeGetDtAndPtrOnly( dtype )) and (v->subtype = subtype) ) then
+		v->dtype = dtype
+		exit sub
+	end if
 	if( (v->dtype <> dtype) or (v->subtype <> subtype) ) then
 		temp0 = irhlAllocVreg( dtype, subtype )
 		_EmitConvert( temp0, v )
@@ -4516,7 +4624,7 @@ private sub hloadoperandsandwritebop(byval op as integer,byval v1 as IRVREG ptr,
 			if ( typeGetClass( v2->dtype ) = FB_DATACLASS_FPOINT)  then
 				op2=hFloatToHex_asm64(v2->value.f,v2->dtype,0)
 			else
-				if v2->dtype=FB_DATATYPE_BOOLEAN then
+				if typeGetDtAndPtrOnly( v2->dtype ) = FB_DATATYPE_BOOLEAN then
 					if v2->value.i<>0 then
 						''force the value to 1
 						v2->value.i=1
@@ -4789,8 +4897,9 @@ private sub hloadoperandsandwritebop(byval op as integer,byval v1 as IRVREG ptr,
 			optim_mult(op1,op2)
 			if op1prev<>"" then asm_code("mov "+op1prev+", "+op1)
 		case AST_OP_LE,AST_OP_LT,AST_OP_NE,AST_OP_GE,AST_OP_GT,AST_OP_EQ
-			if v1->dtype=FB_DATATYPE_UINT Or v1->dtype=FB_DATATYPE_ULONGINT Or _
-				v2->dtype=FB_DATATYPE_UINT Or v2->dtype=FB_DATATYPE_ULONGINT then ''for uinteger or ulongint usigned test
+			''(typeGetDtAndPtrOnly: a CONST ulongint is unsigned too)
+			if typeGetDtAndPtrOnly( v1->dtype )=FB_DATATYPE_UINT Or typeGetDtAndPtrOnly( v1->dtype )=FB_DATATYPE_ULONGINT Or _
+				typeGetDtAndPtrOnly( v2->dtype )=FB_DATATYPE_UINT Or typeGetDtAndPtrOnly( v2->dtype )=FB_DATATYPE_ULONGINT then ''for uinteger or ulongint usigned test
 				select case as const( op )
 					case AST_OP_LE
 						suffix="be"
@@ -5618,7 +5727,24 @@ private sub _emitconvert( byval v1 as IRVREG ptr, byval v2 as IRVREG ptr )
 	If( typeGetClass( v1dtype ) = FB_DATACLASS_FPOINT ) then ''convert to float
 		if( typeGetClass( v2dtype ) = FB_DATACLASS_FPOINT ) then  '' float to float (single <-> double)
 
-			if v1dtype=FB_DATATYPE_DOUBLE then  'Single to double
+			if v1dtype=v2dtype then 'Same float type, only a copy
+				asm_info("float to same float")
+				if v1dtype=FB_DATATYPE_DOUBLE then
+					if v2->typ=IR_VREGTYPE_REG then
+						asm_code("movq xmm0, "+op2)
+					else
+						asm_code("movsd xmm0, "+op2)
+					end if
+					asm_code("movq "+op1+", xmm0")
+				else
+					if v2->typ=IR_VREGTYPE_REG then
+						asm_code("movd xmm0, "+op2)
+					else
+						asm_code("movss xmm0, "+op2)
+					end if
+					asm_code("movd "+op1+", xmm0")
+				end if
+			elseif v1dtype=FB_DATATYPE_DOUBLE then  'Single to double
 				asm_info("single to double")
 				if v2->typ=IR_VREGTYPE_REG then
 					asm_code("movd xmm0, "+op2)
@@ -5973,86 +6099,35 @@ private sub _emitconvert( byval v1 as IRVREG ptr, byval v2 as IRVREG ptr )
 
 end sub
 private sub emitStoreStruct(byval v1 as IRVREG ptr, byval v2 as IRVREG ptr,byref op1 as string,byref op3 as string)
-	dim as string dest
-	dim as integer lgtv1=v1->sym->lgt ,ofsv2=v2->ofs
-	dim as FB_STRUCT_INREG retin2regs=v2->subtype->udt.retin2regs
+	'' Store a struct returned in 2 registers (Linux) into op1, a destination
+	'' of any shape: local or static variable, field, array element or pointer.
+	''
+	'' The data is copied from memory, never from rax/rdx/xmm0/xmm1: the call
+	'' that produced v2 already saved both halves to its 16 byte stack slot
+	'' (see _emitcall), and the code computing the destination address -- an
+	'' array index, a pointer load -- runs after the call and may reuse those
+	'' registers.  rdx in particular is allocatable.
+	''
+	'' The size is that of the struct being stored, not v1->sym->lgt: v1 has no
+	'' symbol when the destination is reached through a pointer, and when it
+	'' does have one it can be the enclosing array or UDT rather than the struct.
+	dim as string src
+
+	if v2->typ<>IR_VREGTYPE_VAR then
+		asm_error("emitStoreStruct: source vreg type not handled")
+		exit sub
+	end if
+	if v2->sym=0 then
+		src=str(v2->ofs)+"[rbp]"
+	elseif symbIsStatic(v2->sym) Or symbisshared(v2->sym) then
+		src=*symbGetMangledName(v2->sym)+"[rip+"+str(v2->ofs)+"]"
+	else
+		src=str(v2->ofs)+"[rbp]"
+	end if
 
 	if op3<>"" then emitop3_op4(op3)
 
-	''the data is already in either rax/rdx or xmm0/xmm1 or the 2 other combinations
-	''moving 8 first bytes
-	select case retin2regs
-	case FB_STRUCT_RR
-		asm_code("mov "+op1+", rax")
-	case FB_STRUCT_RX
-		asm_code("mov "+op1+", rax")
-		asm_code("movq rdx, xmm0")
-	case FB_STRUCT_XX
-		asm_code("movq "+op1+", xmm0")
-		asm_code("movq rdx, xmm1")
-	case FB_STRUCT_XR
-		asm_code("movq "+op1+", xmm0")
-		asm_code("movq rdx, rax")
-	case else
-		'' should never happen because hGetReturnTypeGas64Linux() shouldn't
-		'' return FB_DATATYPE_STRUCT unless struct is actually returned in
-		'' 2 registers and _emitstore() checks hIsStructIn2Regs() before
-		'' calling emitStoreStruct() even though udt.retin2regs may contain
-		'' FB_STRUCT_X or FB_STRUCT_R.
-		assert( 0 )
-	end select
-
-	''moving the rest (1 to 8 bytes), assuming rdx not already used
-	if op1[0]=asc("-") and (lgtv1=9 or lgtv1= 10 or lgtv1=12 or lgtv1=16) then
-		''shortcut for move at address -xxx[rbp] + 8
-		op1=str(valint(left(op1,instr(op1,"[rbp]")-1))+8)+"[rbp]"
-
-		select case as const lgtv1
-			case 9
-				dest="dl"
-			case 10
-				dest="dx"
-			case 12
-				dest="edx"
-			case 16
-				dest="rdx"
-		end select
-
-		asm_code("mov "+op1+", "+dest)
-		exit sub
-	end if
-
-	asm_code("lea rax, "+op1)
-	asm_code("add rax, 8")
-
-	select case as const lgtv1
-		case 9
-			asm_code("mov [rax], dl")
-		case 10
-			asm_code("mov [rax], dx")
-		case 11
-			asm_code("mov [rax], dx")
-			asm_code("shr rdx, 2")
-			asm_code("mov [rax+2], dl")
-		case 12
-			asm_code("mov [rax], edx")
-		case 13
-			asm_code("mov [rax], edx")
-			asm_code("shr rdx, 4")
-			asm_code("mov [rax+4], dl")
-		case 14
-			asm_code("mov [rax], edx")
-			asm_code("shr rdx, 4")
-			asm_code("mov [rax+4], dx")
-		case 15
-			asm_code("mov [rax], edx")
-			asm_code("shr rdx, 4")
-			asm_code("mov [rax+4], dx")
-			asm_code("shr rdx, 2")
-			asm_code("mov [rax+6], dl")
-		case 16
-			asm_code("mov [rax], rdx")
-	end select
+	memcopy(v2->subtype->lgt,src,op1,KUSE_LEA,KUSE_LEA)
 end sub
 private function hIsStructIn2Regs( byval v1 as IRVREG ptr ) as integer
 	'' test if the VREG is for a struct that would be returned in 2 registers
@@ -6148,13 +6223,14 @@ private sub _emitstore( byval v1 as IRVREG ptr, byval v2 as IRVREG ptr )
 
 	if( hIsStructIn2Regs( v2 ) ) then
 		'' for Linux structures can be returned in 2 registers so needs a special handling
-		if ( v1->sym->stats and FB_SYMBSTATS_IMPLICIT ) then
-			asm_info("Replacing  "+str(v1->sym->ofs)+" by "+str(v2->ofs))
-			v1->sym->ofs=v2->ofs
-			asm_info("v1="+vregdumpfull(v1))
-		else
-			emitStoreStruct(v1,v2,op1,op3)
-		end if
+		''
+		'' Always a real copy.  This used to re-point an implicit destination
+		'' at the call's stack slot (v1->sym->ofs=v2->ofs) instead of copying,
+		'' which is wrong as soon as the symbol is stored more than once:
+		'' fb$result in a function with several 'return Call( )' statements
+		'' was moved to each call's slot in turn, so every return but the
+		'' textually last one returned whatever was in the last slot.
+		emitStoreStruct(v1,v2,op1,op3)
 		exit sub
 	end if
 
@@ -6198,7 +6274,7 @@ private sub _emitstore( byval v1 as IRVREG ptr, byval v2 as IRVREG ptr )
 			op2=*symbGetMangledName(v2->sym)+"[rip+"+str(v2->ofs)+"]" ''used with lea
 
 		case IR_VREGTYPE_IMM
-			if v1->dtype=FB_DATATYPE_BOOLEAN and v2->value.i<>0 then
+			if typeGetDtAndPtrOnly( v1->dtype ) = FB_DATATYPE_BOOLEAN and v2->value.i<>0 then
 				v2->value.i=1
 			end if
 			if typeGetClass( v2->dtype ) = FB_DATACLASS_FPOINT then
@@ -6705,7 +6781,7 @@ private sub hdocall(byval proc as FBSYMBOL ptr,byref pname as string,byref first
 				if typeGetClass( dtype ) = FB_DATACLASS_FPOINT then
 					op1=hFloatToHex_asm64(v2->value.f,dtype,0)
 				else
-					if dtype=FB_DATATYPE_BOOLEAN then
+					if typeGetDtAndPtrOnly( dtype ) = FB_DATATYPE_BOOLEAN then
 						if v2->value.i<>0 then
 							''force the value to 1
 							v2->value.i=1
@@ -7407,6 +7483,9 @@ private sub _emitjumpptr( byval v1 as IRVREG ptr )
 	end if
 	'asm_code("jmp ["+*regstrq(reg)+"]")
 	asm_code("jmp "+*regstrq(reg))
+	''reg_freeable frees the register of "call reg" but not of "jmp reg": without this the
+	''vreg of e.g. "error( n )" (address returned by fb_ErrorThrowEx) stayed busy
+	if reghandle(reg)=v1->reg then reghandle(reg)=KREGFREE
 end sub
 private sub _emitbranch( byval op as integer, byval label as FBSYMBOL ptr )
 	asm_info("emit branch = jmp/call (gosub) to "+*symbGetMangledName( label )+" "+Str(op)+" "+*hGetBopCode(op))
@@ -7549,6 +7628,8 @@ private sub _emitmem(byval op as integer,byval v1 as IRVREG ptr,byval v2 as IRVR
 						asm_code("mov "+*regstrq(tempreg)+", "+*regstrq(KREG_RDX))
 					end if
 
+					'' the destination register may have been moved just above
+					if v1->typ=IR_VREGTYPE_REG then op1=*regstrq(reg_findreal(v1->reg))
 
 					if op1<>"rdi" then
 						asm_code("mov rdi, "+op1)
@@ -7590,6 +7671,9 @@ private sub _emitmem(byval op as integer,byval v1 as IRVREG ptr,byval v2 as IRVR
 						reghandle(KREG_R8)=KREGFREE
 						asm_code("mov "+*regstrq(tempreg)+", "+*regstrq(KREG_R8))
 					end if
+
+					'' the destination register may have been moved just above
+					if v1->typ=IR_VREGTYPE_REG then op1=*regstrq(reg_findreal(v1->reg))
 
 					if op1<>"rcx" then
 						asm_code("mov rcx, "+op1)
@@ -7666,13 +7750,15 @@ private sub _emitmem(byval op as integer,byval v1 as IRVREG ptr,byval v2 as IRVR
 						dim as ulongint fill4 = (fillchar and 255)
 						fill4 or= fill4 shl 8
 						fill4 or= fill4 shl 16
+						''two stores through the same register: no optimization, otherwise
+						''the lea is merged into the first store and the second one uses a stale register
 						if v1->typ=IR_VREGTYPE_REG then
-							asm_code("mov DWORD PTR ["+op1+"], " + str(fill4))
-							asm_code("mov DWORD PTR 4["+op1+"], " + str(fill4))
+							asm_code("mov DWORD PTR ["+op1+"], " + str(fill4),KNOOPTIM)
+							asm_code("mov DWORD PTR 4["+op1+"], " + str(fill4),KNOOPTIM)
 						else
 							asm_code(instruc+"rax, "+op1)
-							asm_code("mov DWORD PTR [rax], " + str(fill4))
-							asm_code("mov DWORD PTR 4[rax], " + str(fill4))
+							asm_code("mov DWORD PTR [rax], " + str(fill4),KNOOPTIM)
+							asm_code("mov DWORD PTR 4[rax], " + str(fill4),KNOOPTIM)
 						end if
 					end if
 			end select
@@ -7874,7 +7960,7 @@ private sub _emitvarinii( byval sym as FBSYMBOL ptr, byval value as longint )
 
 
 	'' AST stores boolean true as -1, but we emit it as 1 for gcc compatibility
-	if( (dtype = FB_DATATYPE_BOOLEAN) and (value <> 0) ) then
+	if( (typeGetDtAndPtrOnly( dtype ) = FB_DATATYPE_BOOLEAN) and (value <> 0) ) then
 		value = 1
 	end if
 
@@ -7915,6 +8001,9 @@ private sub _emitprocbegin(byval proc as FBSYMBOL ptr,byval initlabel as FBSYMBO
 	ctx.jmpvreg=KREGFREE
 	ctx.jmppass=0
 	ctx.opepass=0
+
+	''safety net: nothing from the previous proc is in a register
+	reg_resetall(true)
 
 	ctx.variadic=false
 	ctx.proc_txt=""

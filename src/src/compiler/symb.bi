@@ -510,7 +510,7 @@ enum FB_UDTOPT
 	FB_UDTOPT_HASNESTED         = &h00040000
 	FB_UDTOPT_HASZEROEDFIELD    = &h00080000
 	FB_UDTOPT_HASFILLEDFIELD    = &h00100000
-	''                          = &h00200000
+	FB_UDTOPT_MUSTUSE           = &h00200000
 	''                          = &h00400000
 	''                          = &h00800000
 	FB_UDTOPT_VALISTTYPEMASK    = &h0f000000
@@ -791,6 +791,13 @@ type FBS_NAMESPACE
 
 	cnt             as integer                  '' times this ns was re-opened
 	last_tail       as FBSYMBOL_ ptr            '' point to last tail
+
+	'' A generic instantiation's synthetic namespace (GENERICSCOPE) only: the
+	'' namespace the generic was DECLARED in, or NULL for the global one.  The
+	'' synthetic namespace itself always sits in the global namespace, so this
+	'' is what the mangler emits in its place -- NS.Twice( of long ) and
+	'' Twice( of long ) must not get the same external name.
+	declns          as FBSYMBOL_ ptr
 end type
 
 '' namespace import (USING)
@@ -825,6 +832,7 @@ type FB_GENTOK
 		textw       as wstring ptr
 	end union
 	linenum         as integer
+	glued           as integer                  '' written right against the token before it (see genFlattenTokens)
 	prev            as FB_GENTOK ptr
 	next            as FB_GENTOK ptr
 end type
@@ -842,6 +850,12 @@ type FBS_GENERIC
 	instances       as THASH ptr                '' instantiation cache: canonical type-arg key -> FBSYMBOL ptr
 	srcline         as integer                  '' where the generic itself was declared, for the
 	srcfile         as zstring ptr              '' "in instantiation of" chain
+
+	'' The namespace whose names the replayed bodies see, when it is not the
+	'' one the generic is declared in: a capturing lambda's closure generic is
+	'' declared in the global namespace, but its body was written wherever the
+	'' lambda was.  NULL = the declaring namespace (see genEnterGlobalScope).
+	lexns           as FBSYMBOL_ ptr
 end type
 
 ''
@@ -962,6 +976,14 @@ type SYMBCTX
 	chainpool(0 to (CHAINPOOL_SIZE - 1)) as FBSYMCHAIN
 	chainpoolhead       as integer
 
+	'' ...or, during a generic or lambda replay, from a pool of the replay's
+	'' own (see symbChainpoolPush).  chainpoolcur is @chainpool(0) otherwise.
+	chainpoolcur        as FBSYMCHAIN ptr
+	chainpooldepth      as integer
+	chainpoolspare(0 to FB_MAXINCRECLEVEL) as FBSYMCHAIN ptr
+	chainpoolsavedcur(0 to FB_MAXINCRECLEVEL) as FBSYMCHAIN ptr
+	chainpoolsavedhead(0 to FB_MAXINCRECLEVEL) as integer
+
 	globnspc        as FBSYMBOL                 '' global namespace
 
 	namespc         as FBSYMBOL ptr             '' current ns
@@ -1056,6 +1078,9 @@ declare function symbNewChainpool _
 	( _
 		byval sym as FBSYMBOL ptr _
 	) as FBSYMCHAIN ptr
+
+declare sub symbChainpoolPush( )
+declare sub symbChainpoolPop( )
 
 declare function symbLookup _
 	( _
@@ -2523,6 +2548,10 @@ declare function symbGetUstrLength( byval sym as FBSYMBOL ptr ) as longint
 
 #define symbSetUDTHasFilledField( s ) (s)->udt.options or= FB_UDTOPT_HASFILLEDFIELD
 #define symbGetUDTHasFilledField( s ) (((s)->udt.options and FB_UDTOPT_HASFILLEDFIELD) <> 0)
+
+'' TYPE ... MUST_USE: a function result of this type may not be silently discarded
+#define symbSetUDTIsMustUse( s ) (s)->udt.options or= FB_UDTOPT_MUSTUSE
+#define symbGetUDTIsMustUse( s ) (((s)->udt.options and FB_UDTOPT_MUSTUSE) <> 0)
 
 #define symbGetUDTIsUnionOrAnon(s) (((s)->udt.options and (FB_UDTOPT_ISUNION or FB_UDTOPT_ISANON)) <> 0)
 

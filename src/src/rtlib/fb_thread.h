@@ -39,6 +39,8 @@ enum {
 	FB_TLSKEY_GFX,
 	FB_TLSKEY_FBTHREAD,
 	FB_TLSKEY_PROFILE,
+	FB_TLSKEY_STRTMP,   /* per-thread temp string descriptor pool (str_core.c) */
+	FB_TLSKEY_USTRTMP,  /* per-thread temp ustring descriptor pool (ustr_core.c) */
 	FB_TLSKEYS
 };
 
@@ -51,6 +53,7 @@ typedef struct _FB_TLS_CTX_HEADER {
 } FB_TLS_CTX_HEADER;
 
 FBCALL void             *fb_TlsGetCtx        ( int index, size_t len, FB_TLS_DESTRUCTOR destructor );
+FBCALL void             *fb_TlsPeekCtx       ( int index );
 FBCALL void              fb_TlsDelCtx        ( int index );
 FBCALL void              fb_TlsFreeCtxTb     ( void );
 #ifdef ENABLE_MT

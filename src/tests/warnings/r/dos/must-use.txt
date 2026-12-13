@@ -1,0 +1,10 @@
+no warnings:
+1 warning each:
+	Result of a MUST_USE type discarded, "GETMARKED"
+	Result of a MUST_USE type discarded, "GETBIG"
+	Result of a MUST_USE type discarded, "PARSE"
+	Result of a MUST_USE type discarded, "FIND"
+	Result of a MUST_USE type discarded, "SVC.LOAD"
+	Result of a MUST_USE type discarded, "NS.LOOKUP"
+	Result of a MUST_USE type discarded, "FB.Result( of long, string )"
+	Result of a MUST_USE type discarded, "Box( of long ).GET"

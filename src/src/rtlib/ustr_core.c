@@ -15,22 +15,51 @@
 #include <stddef.h>
 
 /**********
-** temp ustring descriptors (the string lock is assumed held in the MT rtlib)
+** temp ustring descriptors
+**
+** Same scheme as str_core.c: one static pool in the single-threaded rtlib, one
+** pool per thread (TLS, no lock) in the thread-safe rtlib. See the comment
+** there.
 **********/
+
+#ifdef FB_STR_TMPDESC_PER_THREAD
+
+typedef struct _FB_USTRTMPCTX {
+	FB_LIST          list;
+	FB_USTR_TMPDESC  tb[FB_STR_TMPDESCRIPTORS];
+} FB_USTRTMPCTX;
+
+#else
 
 static FB_LIST utmpdsList = { 0, NULL, NULL, NULL };
 
 static FB_USTR_TMPDESC fb_utmpdsTB[FB_STR_TMPDESCRIPTORS];
 
+#endif
+
 FBCALL FBUSTRING *fb_hUStrAllocTempDesc( void )
 {
 	FB_USTR_TMPDESC *dsc;
+	FB_LIST *list;
+	FB_USTR_TMPDESC *tb;
 
-	if( (utmpdsList.fhead == NULL) && (utmpdsList.head == NULL) )
-		fb_hListInit( &utmpdsList, fb_utmpdsTB,
+#ifdef FB_STR_TMPDESC_PER_THREAD
+	FB_USTRTMPCTX *ctx = (FB_USTRTMPCTX *)fb_TlsGetCtx( FB_TLSKEY_USTRTMP,
+	                                                    sizeof( FB_USTRTMPCTX ), NULL );
+	if( ctx == NULL )
+		return NULL;
+	list = &ctx->list;
+	tb = ctx->tb;
+#else
+	list = &utmpdsList;
+	tb = fb_utmpdsTB;
+#endif
+
+	if( (list->fhead == NULL) && (list->head == NULL) )
+		fb_hListInit( list, tb,
 		              sizeof(FB_USTR_TMPDESC), FB_STR_TMPDESCRIPTORS );
 
-	dsc = (FB_USTR_TMPDESC *)fb_hListAllocElem( &utmpdsList );
+	dsc = (FB_USTR_TMPDESC *)fb_hListAllocElem( list );
 	if( dsc == NULL )
 		return NULL;
 
@@ -41,9 +70,9 @@ FBCALL FBUSTRING *fb_hUStrAllocTempDesc( void )
 	return &dsc->desc;
 }
 
-static void fb_hUStrFreeTmpDesc( FB_USTR_TMPDESC *dsc )
+static void fb_hUStrFreeTmpDesc( FB_LIST *list, FB_USTR_TMPDESC *dsc )
 {
-	fb_hListFreeElem( &utmpdsList, &dsc->elem );
+	fb_hListFreeElem( list, &dsc->elem );
 
 	dsc->desc.data = NULL;
 	dsc->desc.len  = 0;
@@ -54,16 +83,31 @@ FBCALL int fb_hUStrDelTempDesc( FBUSTRING *str )
 {
 	FB_USTR_TMPDESC *item =
 	    (FB_USTR_TMPDESC*) ( (char*)str - offsetof( FB_USTR_TMPDESC, desc ) );
+	FB_LIST *list;
+	FB_USTR_TMPDESC *tb;
+
+#ifdef FB_STR_TMPDESC_PER_THREAD
+	/* peek, don't allocate: a thread without a pool owns no temp descriptor */
+	FB_USTRTMPCTX *ctx = (FB_USTRTMPCTX *)fb_TlsPeekCtx( FB_TLSKEY_USTRTMP );
+	if( ctx == NULL )
+		return -1;
+	list = &ctx->list;
+	tb = ctx->tb;
+#else
+	list = &utmpdsList;
+	tb = fb_utmpdsTB;
+#endif
 
 	/* is this really a temp descriptor?
-	   NOTE: this is a range check against OUR table only. A narrow FBSTRING
-	   temp lives in str_core.c's table and must never be matched here, which
-	   is why the two pools are separate static arrays rather than one. */
-	if( (item < fb_utmpdsTB+0) ||
-		(item > fb_utmpdsTB+FB_STR_TMPDESCRIPTORS-1) )
+	   NOTE: this is a range check against OUR table only (this thread's, in
+	   the thread-safe rtlib). A narrow FBSTRING temp lives in str_core.c's
+	   table and must never be matched here, which is why the two pools are
+	   separate arrays rather than one. */
+	if( (item < tb+0) ||
+		(item > tb+FB_STR_TMPDESCRIPTORS-1) )
 		return -1;
 
-	fb_hUStrFreeTmpDesc( item );
+	fb_hUStrFreeTmpDesc( list, item );
 	return 0;
 }
 

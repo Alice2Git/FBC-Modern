@@ -93,6 +93,7 @@ private function hAddTokTo _
 	n->text = ZstrAllocate( len( *text ) )
 	*n->text = *text
 	n->linenum = linenum
+	n->glued = (lexGetAfterSpace( ) = FALSE)
 	n->next = NULL
 	n->prev = tail
 
@@ -364,6 +365,7 @@ sub cGenericTypeDecl _
 	sym->gen.tokhead = NULL
 	sym->gen.toktail = NULL
 	sym->gen.instances = NULL
+	sym->gen.lexns = NULL
 	sym->gen.srcline = startline
 	'' A private copy in the file's ORIGINAL case.  env.inf.incfile is interned
 	'' and may be up-cased, which would make every diagnostic from an instantiated
@@ -405,6 +407,7 @@ type GENOPCTX
 	head            as FB_GENOP ptr
 	tail            as FB_GENOP ptr
 	list            as TLIST                    '' of FB_GENOP
+	count           as integer                  '' declarations so far, for the internal names
 end type
 
 dim shared as GENOPCTX genopctx
@@ -433,6 +436,7 @@ sub genProcBodyEnd( )
 		genopctx.head = NULL
 		genopctx.tail = NULL
 	end if
+	genopctx.count = 0
 end sub
 
 '' The bodies belonging to one generic, oldest first
@@ -665,11 +669,21 @@ end function
 
 '' Capture a procedure body up to and including its terminating END <kind>.
 ''
-'' No depth counting, unlike genCaptureTypeBody: procedures cannot nest in
-'' FreeBASIC, and nothing else in a procedure body produces an 'END SUB' /
-'' 'END FUNCTION'.  A procedure-pointer declaration ('dim cb as sub( )') mentions
-'' the keyword but never terminates a block, which is exactly why counting
-'' openings -- what hSkipCompound does for error recovery -- would be wrong here.
+'' Procedures cannot nest in FreeBASIC, but LAMBDAS can sit inside one, and a
+'' lambda of the same kind as the generic ends with the very same
+'' 'END FUNCTION' / 'END SUB'. Stopping at the first one cut the generic's body
+'' short at the lambda's terminator: the rest of the body -- 'return ...', the
+'' real 'end function' -- was then parsed at module level ("error 53: Illegal
+'' outside a ... FUNCTION ... block", "error 112: END SUB or FUNCTION without
+'' SUB or FUNCTION"), even for a generic that was never instantiated.
+''
+'' So lambda openings are counted, and an END SUB|FUNCTION at depth > 0 closes
+'' a lambda rather than the generic. What counts as an opening is decided by
+'' lambdaOpensHere( ), shared with the lambda capture itself: a procedure-
+'' pointer declaration ('dim cb as sub( )') and a result assignment
+'' ('function = x') mention the keyword without opening anything, which is
+'' exactly why counting every SUB|FUNCTION -- what hSkipCompound does for error
+'' recovery -- would be wrong here.
 private function hCaptureProcBody _
 	( _
 		byval body as FB_GENPROC ptr, _
@@ -678,6 +692,12 @@ private function hCaptureProcBody _
 	) as integer
 
 	#define hAddProcTok( b, t, l ) hAddTokTo( (b)->tokhead, (b)->toktail, t, l )
+
+	'' lambdas open inside the body, not yet closed
+	dim as integer depth = 0
+
+	'' the two tokens before the current one, for lambdaOpensHere( )
+	dim as integer prevtk = INVALID, prevprevtk = INVALID
 
 	do
 		select case as const lexGetToken( GENTOK_FLAGS )
@@ -699,7 +719,24 @@ private function hCaptureProcBody _
 			continue do
 
 		case FB_TK_END
-			if( lexGetLookAhead( 1, GENTOK_FLAGS ) = body->kindtk ) then
+			dim as integer kind = lexGetLookAhead( 1, GENTOK_FLAGS )
+
+			if( depth > 0 ) then
+				select case kind
+				case FB_TK_SUB, FB_TK_FUNCTION
+					'' a lambda closing -- record 'end' and the kind keyword
+					'' together, so the keyword is never re-examined as an opening
+					depth -= 1
+					hAddProcTok( body, lexGetText( ), lexLineNum( ) )
+					lexSkipToken( GENTOK_FLAGS )
+					hAddProcTok( body, lexGetText( ), lexLineNum( ) )
+					lexSkipToken( GENTOK_FLAGS )
+					prevprevtk = FB_TK_END
+					prevtk = kind
+					continue do
+				end select
+
+			elseif( kind = body->kindtk ) then
 				'' record 'end' and the kind keyword together and stop
 				hAddProcTok( body, lexGetText( ), lexLineNum( ) )
 				lexSkipToken( GENTOK_FLAGS )
@@ -708,8 +745,15 @@ private function hCaptureProcBody _
 				exit do
 			end if
 
+		case FB_TK_SUB, FB_TK_FUNCTION
+			if( lambdaOpensHere( prevtk, prevprevtk, GENTOK_FLAGS ) ) then
+				depth += 1
+			end if
+
 		end select
 
+		prevprevtk = prevtk
+		prevtk = lexGetToken( GENTOK_FLAGS )
 		hAddProcTok( body, lexGetText( ), lexLineNum( ) )
 		lexSkipToken( GENTOK_FLAGS )
 	loop
@@ -769,11 +813,53 @@ end function
 '' Stops at EOL or ':' so that a one-liner --
 ''     sub f( of T )( byval x as T ) : print x : end sub
 '' -- splits in the same place a multi-line declaration does.
+''
+'' At DEPTH 0 only. Inside the parameter list both may belong to a default
+'' value that is a lambda, which carries ':' between its statements and real
+'' EOLs when written over several lines:
+''     function G( of T )( byval f as Fn = function( byval x as long ) as long : return x + 1 : end function ) as long
+'' Ending the header at that ':' cut the declaration in half -- "error 3:
+'' Expected End-of-Line, found ')'" -- and the remains of the parameter list
+'' were then parsed as statements. Both forms work outside generics, so the
+'' capture is what has to keep up.
 private sub hCaptureProcHeader( byval d as FB_GENPROC ptr )
+	'' open '(' and '[' -- a lambda's capture list can hold neither, but it
+	'' nests the same way and costs nothing to track
+	dim as integer depth = 0
+
 	do
 		select case lexGetToken( GENTOK_FLAGS )
-		case FB_TK_EOL, FB_TK_EOF, FB_TK_STMTSEP, FB_TK_COMMENT, FB_TK_REM
+		case FB_TK_EOF
 			exit do
+
+		case FB_TK_EOL, FB_TK_STMTSEP
+			if( depth = 0 ) then
+				exit do
+			end if
+
+		case FB_TK_COMMENT, FB_TK_REM
+			if( depth = 0 ) then
+				exit do
+			end if
+
+			'' inside the list: not part of the header, and an 'end sub' in
+			'' one must not be mistaken for anything -- drop it
+			do
+				lexSkipToken( GENTOK_FLAGS )
+				select case lexGetToken( GENTOK_FLAGS )
+				case FB_TK_EOL, FB_TK_EOF
+					exit do
+				end select
+			loop
+			continue do
+
+		case CHAR_LPRNT, CHAR_LBRACKET
+			depth += 1
+
+		case CHAR_RPRNT, CHAR_RBRACKET
+			if( depth > 0 ) then
+				depth -= 1
+			end if
 		end select
 
 		hAddTokTo( d->hdrhead, d->hdrtail, lexGetText( ), lexLineNum( ) )
@@ -810,6 +896,7 @@ function cGenericProcDeclNew( byval tk as integer ) as integer
 	sym->gen.tokhead = NULL
 	sym->gen.toktail = NULL
 	sym->gen.instances = NULL
+	sym->gen.lexns = NULL
 	sym->gen.srcline = startline
 	sym->gen.srcfile = ZstrAllocate( len( env.inf.name ) )
 	*sym->gen.srcfile = env.inf.name
@@ -918,7 +1005,14 @@ function cGenericOpDecl( byval tk as integer ) as integer
 	'' hArgKey() builds the instantiation cache key and the synthetic namespace
 	'' name out of it, so it has to be a legal identifier.  The readable form
 	'' goes in the ALIAS, which is what every diagnostic prints.
-	dim as string internalid = "__FBGENOP" + str( op )
+	''
+	'' It has to be unique to this declaration, not just to the operator.  Two
+	'' generic '=' -- one for H( of T ), one for G( of T ) -- instantiated for
+	'' the same type arguments built the same key text, the second
+	'' instantiation's synthetic namespace collided with the first's
+	'' (symbAddNamespace returned NULL), and that operator was never registered.
+	genopctx.count += 1
+	dim as string internalid = "__FBGENOP" + str( op ) + "_" + str( genopctx.count )
 	dim as string readable = "operator " + optext
 
 	sym = symbNewSymbol( FB_SYMBOPT_NONE, NULL, NULL, NULL, _
@@ -935,6 +1029,7 @@ function cGenericOpDecl( byval tk as integer ) as integer
 	sym->gen.tokhead = NULL
 	sym->gen.toktail = NULL
 	sym->gen.instances = NULL
+	sym->gen.lexns = NULL
 	sym->gen.srcline = startline
 	sym->gen.srcfile = ZstrAllocate( len( env.inf.name ) )
 	*sym->gen.srcfile = env.inf.name
@@ -948,8 +1043,10 @@ function cGenericOpDecl( byval tk as integer ) as integer
 	d->srcline = startline
 	d->op = op
 
-	'' the operator token leads the header, standing in for the name
-	hAddTokTo( d->hdrhead, d->hdrtail, strptr( optext ), startline )
+	'' the operator token leads the header, standing in for the name (it was
+	'' read long ago, so the lexer's spacing is not its own)
+	dim as FB_GENTOK ptr optok = hAddTokTo( d->hdrhead, d->hdrtail, strptr( optext ), startline )
+	optok->glued = FALSE
 
 	hCaptureProcHeader( d )
 
@@ -987,7 +1084,13 @@ end function
 '' Flatten a captured chain back into source text.
 ''
 '' Tokens are separated by a single space, which is always safe because they
-'' were produced by the lexer in the first place.
+'' were produced by the lexer in the first place -- except between two tokens
+'' written right against each other (FB_GENTOK.glued), which stay that way.
+'' The capture lexes with LEXCHECK_NOSUFFIX, so a suffix is a token of its own:
+'' '&hFFFFFFFFul' is '&hFFFFFFFF' 'ul', 'chr$' is 'chr' '$'.  A space between
+'' them made the replay read 'ul' as an identifier ("Expected ')', found
+'' 'ul'"), and '$' as an operator.  Keeping the source's spacing makes the
+'' replay lex as the source did, suffixes and all.
 ''
 '' Line structure comes from two sources that must be reconciled, or the replayed
 '' text drifts out of step with the source it is blamed on:
@@ -1003,6 +1106,13 @@ end function
 '' token is a continuation, and is padded with '_' so it stays one statement --
 '' padding it with a bare newline is what used to split a parameter list written
 '' in the house style across lines, and the error surfaced only at instantiation.
+''
+'' A token whose line number is BEHIND the emitted text cannot be padded to.
+'' That happens when the chain was captured from replay text the compiler wrote
+'' itself -- a closure's member body, whose capture aliases sit on the header's
+'' line and whose body was moved back onto its own lines by a line mark -- or
+'' after an LF that a multi-line macro put into the chain.  The token is then
+'' preceded by a line mark of its own line (genLineMark).
 function genFlattenTokens _
 	( _
 		byval tokhead as FB_GENTOK ptr, _
@@ -1023,6 +1133,11 @@ function genFlattenTokens _
 	curline = n->linenum
 
 	while( n )
+		if( n->linenum < curline ) then
+			res += genLineMark( n->linenum )
+			curline = n->linenum
+		end if
+
 		while( curline < n->linenum )
 			if( preveol = FALSE ) then
 				res += "_"
@@ -1032,7 +1147,6 @@ function genFlattenTokens _
 		wend
 
 		res += *n->text
-		res += " "
 
 		'' only an EOL token carries a bare newline as its text
 		if( *n->text = LFCHAR ) then
@@ -1042,8 +1156,26 @@ function genFlattenTokens _
 			preveol = FALSE
 		end if
 
+		'' no space before a glued token -- unless a line mark or padding
+		'' has to go between them
+		dim as integer glue = FALSE
+		if( n->next ) then
+			glue = n->next->glued andalso (n->next->linenum = curline)
+		end if
+		if( glue = FALSE ) then
+			res += " "
+		end if
+
 		n = n->next
 	wend
 
 	function = res
+end function
+
+'' A line mark for replay text: what follows it is on source line 'linenum',
+'' and the LFs after it count on from there (see lexNextToken).  It reads as
+'' white space, so it goes wherever a space could -- but never inside a token,
+'' and never right after one that the lexer could extend with what follows.
+function genLineMark( byval linenum as integer ) as string
+	function = chr( LEX_LINEMARK ) + str( linenum ) + chr( LEX_LINEMARK )
 end function

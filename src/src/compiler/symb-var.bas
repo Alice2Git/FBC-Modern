@@ -580,6 +580,18 @@ function symbAddVar _
 		stats = FB_SYMBSTATS_HASALIAS
 	end if
 
+	'' a global inside EXTERN "C" / "Windows" ... END EXTERN: no parent
+	'' namespace in the mangled name, as symbAddProc does for procedures;
+	'' otherwise 'extern v alias "environ"' inside a namespace linked against
+	'' _ZN1N7environE instead of environ
+	if( isglobal ) then
+		if( fbGetCompStmtId( ) = FB_TK_EXTERN ) then
+			if( (parser.mangling <> FB_MANGLING_CPP) and (parser.mangling <> FB_MANGLING_RTLIB) ) then
+				stats or= FB_SYMBSTATS_EXCLPARENT
+			end if
+		end if
+	end if
+
 	'' local? add to local symb & hash tbs
 	if( isglobal = FALSE ) then
 		attrib or= FB_SYMBATTRIB_LOCAL

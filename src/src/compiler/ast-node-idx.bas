@@ -55,13 +55,32 @@ function astLoadIDX( byval n as ASTNODE ptr ) as IRVREG ptr
 			s = NULL
 		end if
 
+		''gas64 win64: tablou EXTERN, adresat prin pointerul lui .refptr
+		dim as IRVREG ptr vp = irGas64ExternAddr( s )
+
 		if( vidx <> NULL ) then
 			'' not a reg already? load
 			if( irIsREG( vidx ) = FALSE ) then
 				irEmitLOAD( vidx )
 			end if
 
-			vr = irAllocVRIDX( astGetFullType( n ), n->subtype, s, ofs, n->idx.mult, vidx )
+			if( vp ) then
+				''adresa = vidx * mult + baza + ofs; rezultatele in registre noi,
+				''vidx poate fi chiar variabila de indice
+				dim as IRVREG ptr va = any
+				if( n->idx.mult <> 1 ) then
+					va = irAllocVreg( FB_DATATYPE_INTEGER, NULL )
+					irEmitBOP( AST_OP_MUL, vidx, irAllocVrImm( FB_DATATYPE_INTEGER, NULL, n->idx.mult ), va, NULL, IR_EMITOPT_NONE )
+					vidx = va
+				end if
+				va = irAllocVreg( FB_DATATYPE_INTEGER, NULL )
+				irEmitBOP( AST_OP_ADD, vidx, vp, va, NULL, IR_EMITOPT_NONE )
+				vr = irAllocVRIDX( astGetFullType( n ), n->subtype, NULL, ofs, 1, va )
+			else
+				vr = irAllocVRIDX( astGetFullType( n ), n->subtype, s, ofs, n->idx.mult, vidx )
+			end if
+		elseif( vp ) then
+			vr = irAllocVRPTR( astGetFullType( n ), n->subtype, ofs, vp )
 		else
 			vr = irAllocVRVAR( astGetFullType( n ), n->subtype, s, ofs )
 		end if

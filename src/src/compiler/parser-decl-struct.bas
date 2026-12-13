@@ -1142,6 +1142,20 @@ sub cTypeDecl( byval attrib as FB_SYMBATTRIB )
 	'' [FIELD '=' ConstExpression]
 	dim as integer align = cFieldAlignmentAttribute( )
 
+	'' [MUST_USE]
+	''
+	'' Matched by token text, like 'of': a keyword would stop 'must_use' being
+	'' a variable name.  Nothing may follow the header today, so a word here is
+	'' unambiguous.  For a generic the header after ')' is captured and
+	'' re-parsed per instance, so every instance gets the flag.
+	dim as integer mustuse = FALSE
+	if( lexGetClass( ) = FB_TKCLASS_IDENTIFIER ) then
+		if( ucase( *lexGetText( ) ) = "MUST_USE" ) then
+			lexSkipToken( LEXCHECK_POST_SUFFIX )
+			mustuse = TRUE
+		end if
+	end if
+
 	'' start a new compound, or any EXTERN..END EXTERN used around this struct
 	'' would turn-off function mangling depending on the mode passed
 	cCompStmtPush( FB_TK_TYPE, _
@@ -1156,6 +1170,10 @@ sub cTypeDecl( byval attrib as FB_SYMBATTRIB )
 	dim as integer scope_depth = parser.scope
 
 	sym = hTypeAdd( NULL, id, palias, isunion, align, baseDType, baseSubtype, stringType )
+
+	if( mustuse ) then
+		symbSetUDTIsMustUse( sym )
+	end if
 
 	'' set visibility flags
 	sym->attrib or= (attrib and FB_SYMBATTRIB_VIS_PRIVATE)

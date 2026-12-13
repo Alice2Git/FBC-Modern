@@ -13,10 +13,11 @@
 '' It also removes the out-parameter form -- 'TryGet( key, byref out )' exists
 '' only because there was no way to return "a long, or nothing".
 ''
-'' LIBRARY ONLY.  No compiler change, and deliberately no sum type underneath:
-'' this is a T plus a flag, not a tagged union.  There is no '?' operator, no
-'' must-use diagnostic, and ignoring an Optional stays a convention rather than
-'' an error.  What it buys is that the absence is IN THE TYPE and has a name.
+'' A LIBRARY TYPE, deliberately with no sum type underneath: this is a T plus a
+'' flag, not a tagged union, and there is no '?' operator.  The type is marked
+'' MUST_USE, so a call whose Optional result is dropped on the floor warns
+'' ('Result of a MUST_USE type discarded').  What it buys is that the absence
+'' is IN THE TYPE and has a name.
 ''
 '' NO MEMBER MAY CONSTRAIN T.  Every member body of a generic is replayed for
 '' every instantiation whether or not it is ever called -- there is no lazy
@@ -42,6 +43,14 @@
 '' stored slot, which is always a real default-constructed T.  ValueOr( ) is the
 '' branch-free alternative and never raises.
 ''
+'' CONST.  HasValue( ) and ValueOr( ) are const, so they work on a const
+'' Optional -- a field read through a const accessor such as a container's
+'' 'operator [] byref as const T'.  Value( ) is not: it returns BYREF T so that
+'' it can be written through, and a const method cannot hand out a writable
+'' reference to its own field.  A const method cannot be overloaded with a
+'' non-const one of the same name either (error 4), so on a const Optional
+'' the value is read with ValueOr( ).
+''
 '' NOT ITERABLE.  No GetIterator( ), so 'for each' over an Optional is a
 '' compile error rather than a zero-or-one loop.  A maybe-value is not a
 '' sequence, and pretending it is makes the absence easy to skip silently.
@@ -55,17 +64,17 @@
 
 namespace FB
 
-type Optional( of T )
+type Optional( of T ) must_use
 	as T v
 	as boolean has
 
-	declare function HasValue( ) as boolean
+	declare const function HasValue( ) as boolean
 	declare function Value( ) byref as T
-	declare function ValueOr( byref dflt as T ) byref as T
+	declare const function ValueOr( byref dflt as const T ) as T
 	declare sub Clear( )
 end type
 
-function Optional( of T ).HasValue( ) as boolean
+const function Optional( of T ).HasValue( ) as boolean
 	return this.has
 end function
 
@@ -88,10 +97,10 @@ function Optional( of T ).Value( ) byref as T
 	return this.v
 end function
 
-'' Never raises.  Returns BYREF, so the result aliases either the stored value
-'' or the caller's default -- passing a temporary as dflt gives a reference that
-'' dies at the end of the statement, the same hazard as any byref return.
-function Optional( of T ).ValueOr( byref dflt as T ) byref as T
+'' Never raises.  Returns a COPY of the stored value or of the default, so it
+'' works on a const Optional and dflt may be a const or a temporary.  To write
+'' through, use Value( ).
+const function Optional( of T ).ValueOr( byref dflt as const T ) as T
 	if( this.has = FALSE ) then
 		return dflt
 	end if

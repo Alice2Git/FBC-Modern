@@ -1019,24 +1019,42 @@ end function
 '' One member of the protocol, or NULL.  Names are looked up up-cased because
 '' that is how the symbol table stores them; the protocol is case-insensitive
 '' like every other FreeBASIC identifier.
+''
+'' Inherited members count: the type's own members first, then each base in
+'' turn, which is the order 'x.GetIterator( )' written by hand resolves in.
+'' Only the type itself used to be searched, so a collection whose
+'' GetIterator came from its base -- generic or not -- was "not iterable"
+'' although calling x.GetIterator( ) directly worked.  The calls built from
+'' the result pass the derived instance as the base's THIS, which argument
+'' passing already accepts (hCheckUDTParam in ast-node-arg.bas).
 private function hProtoMember _
 	( _
 		byval udt as FBSYMBOL ptr, _
 		byval id as zstring ptr _
 	) as FBSYMBOL ptr
 
-	dim as FBSYMCHAIN ptr c = symbLookupAt( udt, id, FALSE, FALSE )
+	do while( udt <> NULL )
+		dim as FBSYMCHAIN ptr c = symbLookupAt( udt, id, FALSE, FALSE )
 
-	while( c )
-		dim as FBSYMBOL ptr s = c->sym
-		while( s )
-			if( symbIsProc( s ) ) then
-				return s
-			end if
-			s = s->hash.next
+		while( c )
+			dim as FBSYMBOL ptr s = c->sym
+			while( s )
+				if( symbIsProc( s ) ) then
+					return s
+				end if
+				s = s->hash.next
+			wend
+			c = symbChainGetNext( c )
 		wend
-		c = symbChainGetNext( c )
-	wend
+
+		if( symbIsStruct( udt ) = FALSE ) then
+			exit do
+		end if
+		if( udt->udt.base = NULL ) then
+			exit do
+		end if
+		udt = symbGetSubtype( udt->udt.base )
+	loop
 
 	function = NULL
 end function
@@ -1417,9 +1435,25 @@ sub cForEachStmtBegin( )
 	elseif( typeGetDtOnly( sdtype ) = FB_DATATYPE_STRUCT ) then
 		'' ------------------------------------------- user collection (RFC-0002)
 
+		'' the type as written -- "Box( of long )" for an instantiation, whose
+		'' own name is the internal __FBGENINST
+		dim as string tyname = symbTypeToStr( FB_DATATYPE_STRUCT, ssubtype )
+
 		dim as FBSYMBOL ptr getit = hProtoMember( ssubtype, @"GETITERATOR" )
 		if( getit = NULL ) then
-			errReportEx( FB_ERRMSG_NOTITERABLE, symbGetName( ssubtype ) )
+			errReportEx( FB_ERRMSG_NOTITERABLE, tyname )
+			astDelTree( srcexpr )
+			astScopeEnd( outerscopenode )
+			hSkipCompound( FB_TK_FOR )
+			exit sub
+		end if
+
+		'' GetIterator exists but hands back a pointer, a number, ... -- say
+		'' that, rather than "not iterable", which reads as if it were missing
+		if( typeGetDtAndPtrOnly( symbGetType( getit ) ) <> FB_DATATYPE_STRUCT ) then
+			errReportEx( FB_ERRMSG_ITERATORNOTATYPE, _
+			             symbTypeToStr( symbGetFullType( getit ), symbGetSubtype( getit ) ), _
+			             0, FB_ERRMSGOPT_NONE )
 			astDelTree( srcexpr )
 			astScopeEnd( outerscopenode )
 			hSkipCompound( FB_TK_FOR )
@@ -1432,7 +1466,7 @@ sub cForEachStmtBegin( )
 
 		if( hIsIteratorType( itudt, ivproc, vproc, mnproc, missing ) = FALSE ) then
 			if( missing = NULL ) then
-				errReportEx( FB_ERRMSG_NOTITERABLE, symbGetName( ssubtype ) )
+				errReportEx( FB_ERRMSG_NOTITERABLE, tyname )
 			else
 				errReportEx( FB_ERRMSG_NOITERATORMEMBER, missing )
 			end if
@@ -1440,6 +1474,28 @@ sub cForEachStmtBegin( )
 			astScopeEnd( outerscopenode )
 			hSkipCompound( FB_TK_FOR )
 			exit sub
+		end if
+
+		'' A collection that is a temporary -- a function returning it by value,
+		'' a TYPE<>( ... ) -- must live as long as the loop.  It used to die at
+		'' the end of this statement, right after GetIterator, so an iterator
+		'' that points into the collection read freed memory: no iterations,
+		'' empty strings or a crash, depending on the backend.  Same fix as
+		'' WITH: the outer scope was opened before the expression was parsed,
+		'' so every temporary the expression made belongs to it; turning them
+		'' into ordinary locals of that scope destroys them when the loop ends,
+		'' on EXIT FOR and on anything else that leaves the scope, like C++'s
+		'' range-for.  Nothing has been astAdd()ed since the scope opened, so
+		'' the dtor list still holds them.
+		if( astIsCALL( srcexpr ) ) then
+			srcexpr = astBuildCallResultUdt( srcexpr )
+		end if
+		srcexpr = astTypeIniUpdate( srcexpr )
+		if( outerscopenode <> NULL ) then
+			dim as ASTNODE ptr tempdecls = hExtendTempLifeTime( outerscopenode->sym )
+			if( tempdecls <> NULL ) then
+				astAdd( tempdecls )
+			end if
 		end if
 
 		'' The collection expression is evaluated EXACTLY ONCE: GetIterator is

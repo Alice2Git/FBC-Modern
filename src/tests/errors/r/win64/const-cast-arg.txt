@@ -1,0 +1,4 @@
+1 error:
+	error 276: Const UDT cannot invoke non-const method, B.operator.cast() as string
+1 error:
+	error 276: Const UDT cannot invoke non-const method, B.operator.cast() as string

@@ -536,6 +536,15 @@ private function hNeedAlias( byval proc as FBSYMBOL ptr ) as integer
 	end select
 end function
 
+'' Is this a NAKED procedure emitted as a C function with
+'' __attribute__((naked)), rather than as a bare asm label?  See _emitProcBegin.
+private function hIsNakedCFunc( byval proc as FBSYMBOL ptr ) as integer
+	if( symbIsNaked( proc ) = FALSE ) then
+		return FALSE
+	end if
+	function = symbIsPrivate( proc ) orelse symbIsWeak( proc )
+end function
+
 private function hEmitProcHeader _
 	( _
 		byval proc as FBSYMBOL ptr, _
@@ -575,6 +584,11 @@ private function hEmitProcHeader _
 		'' costs one copy per module rather than one per program.
 		if( symbIsPrivate( proc ) orelse symbIsWeak( proc ) ) then
 			ln += "static "
+		end if
+
+		'' see _emitProcBegin
+		if( hIsNakedCFunc( proc ) ) then
+			ln += "__attribute__((naked, used)) "
 		end if
 	end if
 
@@ -628,12 +642,19 @@ private function hEmitProcHeader _
 	'' Parameter list
 	ln += "( "
 
+	'' A NAKED body has no parameter or result variables -- its asm reaches
+	'' the arguments itself -- but a C definition needs parameter names.
+	dim as integer nakeddef = ((options and EMITPROC_ISPROTO) = 0) andalso hIsNakedCFunc( proc )
+
 	'' If returning a struct, there's an extra parameter
 	dim as FBSYMBOL ptr hidden = NULL
 	if( symbProcReturnsOnStack( proc ) ) then
-		if( options and EMITPROC_ISPROTO ) then
+		if( ((options and EMITPROC_ISPROTO) <> 0) orelse nakeddef ) then
 			hidden = symbGetSubType( proc )
 			ln += hEmitType( typeAddrOf( symbGetType( hidden ) ), hidden )
+			if( nakeddef ) then
+				ln += " naked$res"
+			end if
 		else
 			hidden = proc->proc.ext->res
 			ln += hEmitType( typeAddrOf( symbGetType( hidden ) ), symbGetSubtype( hidden ) )
@@ -646,6 +667,7 @@ private function hEmitProcHeader _
 	end if
 
 	var param = symbGetProcLastParam( proc )
+	dim as integer nakedidx = 0
 
 	if( (hidden = NULL) and (param = NULL) ) then
 		ln += "void"
@@ -664,7 +686,10 @@ private function hEmitProcHeader _
 				ln += hEmitType( dtype, subtype )
 			end if
 
-			if( (options and EMITPROC_ISPROTO) = 0 ) then
+			if( nakeddef ) then
+				ln += " naked$" & (symbGetProcParams( proc ) - nakedidx)
+				nakedidx += 1
+			elseif( (options and EMITPROC_ISPROTO) = 0 ) then
 				ln += " " + *symbGetMangledName( symbGetParamVar( param ) )
 			end if
 		end if
@@ -930,10 +955,22 @@ end sub
 ''     '_ZTSN4RootIu7INTEGEREE' undeclared here
 '' -- while gas64, which does not care about declaration order, links fine.
 ''
+'' A NON-generic type extending an instantiation is caught the same way when it
+'' sits in a namespace:
+''
+''     namespace N
+''         type C extends G( of long )
+''
+'' G( of long )'s synthetic namespace goes into the GLOBAL symbol table, after N,
+'' so C's RTTI -- emitted with N -- names G's before G's is declared.  So the
+'' tables of every type with an instantiation anywhere in its base chain are
+'' split too.
+''
 '' Ordinary FreeBASIC cannot reach this position: a base must be declared before
 '' it can be extended.  That is why the existing two-pass scheme covers only
-'' PUBLIC/EXTERN/COMMON, and why this stays confined to generic instantiations --
-'' every other program's emitted C is unchanged, byte for byte.
+'' PUBLIC/EXTERN/COMMON, and why this stays confined to generic instantiations
+'' and their descendants -- every other program's emitted C is unchanged, byte
+'' for byte.
 private function hNeedsSplitDecl( byval sym as FBSYMBOL ptr ) as integer
 	if( (symbGetStats( sym ) and (FB_SYMBSTATS_RTTITABLE or FB_SYMBSTATS_VTABLE)) = 0 ) then
 		return FALSE
@@ -941,11 +978,20 @@ private function hNeedsSplitDecl( byval sym as FBSYMBOL ptr ) as integer
 
 	'' the table lives inside its UDT, so the UDT is its namespace
 	dim as FBSYMBOL ptr udt = symbGetNamespace( sym )
-	if( udt = NULL ) then
-		return FALSE
-	end if
+	while( udt <> NULL )
+		if( symbIsGenericInst( udt ) ) then
+			return TRUE
+		end if
+		if( symbIsStruct( udt ) = FALSE ) then
+			exit while
+		end if
+		if( udt->udt.base = NULL ) then
+			exit while
+		end if
+		udt = symbGetSubtype( udt->udt.base )
+	wend
 
-	function = symbIsGenericInst( udt )
+	function = FALSE
 end function
 
 private sub hMaybeEmitGlobalVar( byval sym as FBSYMBOL ptr )
@@ -2477,7 +2523,7 @@ private sub hImm2Text( byref s as string, byval n as EXPRNODE ptr )
 	if( typeGetClass( n->dtype ) = FB_DATACLASS_FPOINT ) then
 		s += hEmitFloat( n->dtype, n->val.f )
 	else
-		assert( (n->dtype <> FB_DATATYPE_BOOLEAN) orelse ((n->val.i = 1) or (n->val.i = 0)) )
+		assert( (typeGetDtAndPtrOnly( n->dtype ) <> FB_DATATYPE_BOOLEAN) orelse ((n->val.i = 1) or (n->val.i = 0)) )
 		s += hEmitInt( n->dtype, n->val.i )
 	end if
 end sub
@@ -2901,7 +2947,7 @@ private function exprNewVREG _
 		dtype = vreg->dtype
 		if( typeGetClass( dtype ) = FB_DATACLASS_FPOINT ) then
 			l = exprNewIMMf( vreg->value.f, dtype )
-		elseif( dtype = FB_DATATYPE_BOOLEAN ) then
+		elseif( typeGetDtAndPtrOnly( dtype ) = FB_DATATYPE_BOOLEAN ) then
 			l = exprNewIMMi( iif( vreg->value.i, 1, 0 ) )
 		else
 			l = exprNewIMMi( vreg->value.i, dtype )
@@ -3057,7 +3103,7 @@ private sub _emitBop _
 
 		'' comparisons returning a boolean produce 0/1,
 		'' comparisons returning an integer produce 0/-1.
-		if( vr->dtype <> FB_DATATYPE_BOOLEAN ) then
+		if( typeGetDtAndPtrOnly( vr->dtype ) <> FB_DATATYPE_BOOLEAN ) then
 			l = exprNewUOP( AST_OP_NEG, l )
 		end if
 
@@ -3091,7 +3137,7 @@ private sub _emitBop _
 
 	case AST_OP_EQV
 		l = exprNewBOP( AST_OP_XOR, l, r )
-		if( vr->dtype = FB_DATATYPE_BOOLEAN ) then
+		if( typeGetDtAndPtrOnly( vr->dtype ) = FB_DATATYPE_BOOLEAN ) then
 			'' vr = (v1 xor v2) xor 1
 			l = exprNewBOP( AST_OP_XOR, l, exprNewIMMi( 1 ) )
 		else
@@ -3100,7 +3146,7 @@ private sub _emitBop _
 		end if
 
 	case AST_OP_IMP
-		if( vr->dtype = FB_DATATYPE_BOOLEAN ) then
+		if( typeGetDtAndPtrOnly( vr->dtype ) = FB_DATATYPE_BOOLEAN ) then
 			'' vr = (v1 xor 1) or v2
 			l = exprNewBOP( AST_OP_XOR, l, exprNewIMMi( 1 ) )
 		else
@@ -3128,7 +3174,7 @@ private sub _emitUop _
 	var expr = exprNewVREG( v1 )
 
 	'' boolean NOT?
-	if( (op = AST_OP_NOT) and (vr->dtype = FB_DATATYPE_BOOLEAN) ) then
+	if( (op = AST_OP_NOT) and (typeGetDtAndPtrOnly( vr->dtype ) = FB_DATATYPE_BOOLEAN) ) then
 		'' booleans store 0/1, and a boolean NOT is supposed to produce
 		'' the inverse 1/0 boolean. Thus it can't be implemented as
 		'' bitwise NOT.
@@ -3148,7 +3194,7 @@ private sub _emitConvert( byval v1 as IRVREG ptr, byval v2 as IRVREG ptr )
 	var r = exprNewVREG( v2 )
 
 	'' float/int := bool?
-	if( (v1->dtype <> FB_DATATYPE_BOOLEAN) and (r->dtype = FB_DATATYPE_BOOLEAN) ) then
+	if( (typeGetDtAndPtrOnly( v1->dtype ) <> FB_DATATYPE_BOOLEAN) and (typeGetDtAndPtrOnly( r->dtype ) = FB_DATATYPE_BOOLEAN) ) then
 		'' 0/-1 := 0/1
 		if( r->class = EXPRCLASS_IMM ) then
 			r->val.i = (r->val.i <> 0)
@@ -3158,7 +3204,7 @@ private sub _emitConvert( byval v1 as IRVREG ptr, byval v2 as IRVREG ptr )
 		end if
 
 	'' bool := float/int?
-	elseif( (v1->dtype = FB_DATATYPE_BOOLEAN) and (r->dtype <> FB_DATATYPE_BOOLEAN) ) then
+	elseif( (typeGetDtAndPtrOnly( v1->dtype ) = FB_DATATYPE_BOOLEAN) and (typeGetDtAndPtrOnly( r->dtype ) <> FB_DATATYPE_BOOLEAN) ) then
 		'' 0/1 := zero/non-zero
 		if( r->class = EXPRCLASS_IMM ) then
 			'' (FB's <> 0 produces 0/-1 so we have to negate to get 0/1)
@@ -3889,7 +3935,7 @@ private sub _emitVarIniI( byval sym as FBSYMBOL ptr, byval value as longint )
 	var dtype = symbGetType( sym )
 
 	'' AST stores boolean true as -1, but we emit it as 1 for gcc compatibility
-	if( (dtype = FB_DATATYPE_BOOLEAN) and (value <> 0) ) then
+	if( (typeGetDtAndPtrOnly( dtype ) = FB_DATATYPE_BOOLEAN) and (value <> 0) ) then
 		value = 1
 	end if
 
@@ -4103,7 +4149,29 @@ private sub _emitProcBegin _
 
 	'' NAKED procedure? Use inline asm, since gcc doesn't support
 	'' __attribute__((naked)) on x86
+	''
+	'' (gcc does since 8, and a module-private one -- PRIVATE, or WEAK, which
+	'' hEmitProcHeader also makes 'static' -- needs it.  As a bare label it
+	'' cannot be module-private: C only has a prototype for it, gcc warns
+	'' "'F' used but never defined" about a 'static' one and then treats it
+	'' as extern anyway, and on PE/COFF it marks every extern it references
+	'' '.scl 2' (external) at the end of the file, label or no '.globl'.  Two
+	'' modules including the same header then fail to link with 'multiple
+	'' definition'.  So it is a real 'static' C function, naked, whose body
+	'' is the same basic __asm__ statements -- the only thing gcc allows in a
+	'' naked function.  Its section is not begun, so _emitAsmLine still sees
+	'' a NAKED body.  'used' keeps it out of IPA: gcc must not give a local
+	'' function a register calling convention the asm does not expect.)
 	if( symbIsNaked( proc ) ) then
+		if( hIsNakedCFunc( proc ) ) then
+			if( hNeedAlias( proc ) ) then
+				hWriteLine( hEmitProcHeader( proc, EMITPROC_ISPROTO ) + ";" )
+			end if
+			hWriteLine( hEmitProcHeader( proc, 0 ) )
+			hWriteLine( "{" )
+			exit sub
+		end if
+
 		mangled = hGetMangledNameForASM( proc, TRUE )
 		hWriteLine( "__asm__( "".text"" );" )
 		hWriteLine( "__asm__( "".globl " + mangled + """ );" )
@@ -4150,6 +4218,11 @@ private sub _emitProcEnd _
 	'' NAKED procedure? Use inline asm, since gcc doesn't support
 	'' __attribute__((naked)) on x86
 	if( symbIsNaked( proc ) ) then
+		if( hIsNakedCFunc( proc ) ) then
+			hWriteLine( "}" )
+			exit sub
+		end if
+
 		'' Emit .size like ASM backend, for Linux
 		if( env.clopt.target = FB_COMPTARGET_LINUX ) then
 			mangled = hGetMangledNameForASM( proc, TRUE )

@@ -60,6 +60,7 @@ sub genSaveState( byref st as FB_PARSERSTATE )
 	st.astblock     = ast.currblock
 	st.doemit       = ast.doemit
 	st.typeinicount = ast.typeinicount
+	astDtorListPark( st.dtorlist )
 
 	st.inf          = env.inf
 
@@ -85,6 +86,7 @@ sub genRestoreState( byref st as FB_PARSERSTATE )
 	ast.currblock   = st.astblock
 	ast.doemit      = st.doemit
 	ast.typeinicount = st.typeinicount
+	astDtorListUnpark( st.dtorlist )
 
 	env.inf         = st.inf
 
@@ -93,8 +95,10 @@ sub genRestoreState( byref st as FB_PARSERSTATE )
 	'' A replay that opened a compound statement and never closed it would
 	'' leave the caller's stack skewed, and the failure would surface far away
 	'' from the cause.  The stack nodes are pooled, so the same depth always
-	'' means the same top-of-stack pointer.
-	assert( parser.stmt.stk.tos = st.stmttos )
+	'' means the same top-of-stack pointer.  The one exception is a replay
+	'' cut off by -maxerr (or a restart): cProgram() returns from wherever it
+	'' stood, and the compile stops at the next statement boundary.
+	assert( (parser.stmt.stk.tos = st.stmttos) orelse (fbShouldContinue( ) = FALSE) )
 end sub
 
 '' An instantiation is built as if at module level, whatever the parser was in
@@ -170,15 +174,20 @@ sub genEnterGlobalScope _
 	( _
 		byref gs as FB_GENSCOPE, _
 		byval gensym as FBSYMBOL ptr, _
-		byval hidelocals as integer _
+		byval hidelocals as integer, _
+		byval declns as FBSYMBOL ptr _
 	)
 
 	dim as FBSYMBOL ptr glob = @symbGetGlobalNamespc( )
 
 	'' captured before the switch, so the pop in genLeaveGlobalScope is exact
-	gs.declns = NULL
+	gs.declns = declns
 	if( gensym <> NULL ) then
-		gs.declns = symbGetNamespace( gensym )
+		if( gensym->gen.lexns <> NULL ) then
+			gs.declns = gensym->gen.lexns
+		else
+			gs.declns = symbGetNamespace( gensym )
+		end if
 	end if
 
 	gs.scope     = parser.scope
@@ -286,6 +295,10 @@ function genReplayBegin _
 
 	genSaveState( st )
 
+	'' the replay's symbol lookups must not recycle chains the interrupted
+	'' statement still holds -- see symbChainpoolPush
+	symbChainpoolPush( )
+
 	lexPushCtx( )
 	lexInit( LEX_TKCTX_CONTEXT_GENERIC )
 
@@ -295,10 +308,11 @@ function genReplayBegin _
 	hLoadReplayText( text )
 
 	'' Report against the generic's own source position, not the instantiation
-	'' site.  UPDATE_LINENUM was taught to keep counting for this context kind,
-	'' and the captured text carries one LF per original source line, so line
-	'' numbers track the generic exactly from here on.
+	'' site.  The captured text carries one LF per original source line, and
+	'' the lexer counts them into replayline, so line numbers track the generic
+	'' exactly from here on (see lexLineNum).
 	lex.ctx->linenum = linenum
+	lex.ctx->replayline = linenum
 	if( srcfile ) then
 		env.inf.name = *srcfile
 		env.inf.incfile = srcfile
@@ -307,9 +321,128 @@ function genReplayBegin _
 	function = TRUE
 end function
 
+'' TRUE while hReplayUnwind is closing what a broken replay left open.
+dim shared as integer genunwinding
+
+function genReplayUnwinding( ) as integer
+	function = genunwinding
+end function
+
+'' The statement that closes the compound statement on top of the stack, or ""
+'' if there is none that can be written as text.
+private function hCloserText( byval stk as FB_CMPSTMTSTK ptr ) as string
+	select case as const stk->id
+	case FB_TK_IF        : function = "end if"
+	case FB_TK_SELECT    : function = "end select"
+	case FB_TK_SCOPE     : function = "end scope"
+	case FB_TK_WITH      : function = "end with"
+	case FB_TK_NAMESPACE : function = "end namespace"
+	case FB_TK_EXTERN    : function = "end extern"
+	case FB_TK_DO        : function = "loop"
+	case FB_TK_WHILE     : function = "wend"
+	case FB_TK_FOR       : function = "next"
+	case FB_TK_FUNCTION
+		select case as const stk->proc.tkn
+		case FB_TK_SUB         : function = "end sub"
+		case FB_TK_FUNCTION    : function = "end function"
+		case FB_TK_CONSTRUCTOR : function = "end constructor"
+		case FB_TK_DESTRUCTOR  : function = "end destructor"
+		case FB_TK_OPERATOR    : function = "end operator"
+		case FB_TK_PROPERTY    : function = "end property"
+		case else              : function = ""
+		end select
+	case else
+		function = ""
+	end select
+end function
+
+'' Close what a replay opened and did not close.
+''
+'' A replayed body that balanced when it was captured can still come out
+'' unbalanced: an error inside it -- 'sub' where a statement was expected,
+'' say, or a macro that expanded into one -- makes the parser drop or misread
+'' the line that would have closed a block, and cProgram( ) runs into the end
+'' of the text with that block, and the procedure around it, still open.  The
+'' error was reported, but the state was not undone: the procedure and the
+'' member's parent type stayed nested ABOVE the instantiation's namespace, so
+'' hReplayProcBody's symbNestEnd popped the procedure and left the namespace
+'' nested.  The next owed body nested it a second time, its hash table went
+'' into the nested-hash list twice, the list became a cycle, and fbc spun
+'' forever after its last message (the -maxerr variant of this is stopped in
+'' genDrainProcBodies).  Without the hang, the open blocks still leaked into
+'' whatever the replay interrupted: "Expected 'END IF'" at the end of the
+'' user's file, or "Illegal inside a NAMESPACE block" in a later lambda.
+''
+'' So the missing terminators are fed to the parser as more replay text, one
+'' at a time, innermost first -- the ordinary END SUB path then ends the
+'' procedure and pops its nests exactly as it would have.  Messages are muted
+'' meanwhile: the real error was already reported, and closing a half-parsed
+'' procedure can only add noise ("Function result was not explicitly set").
+'' Nor are owed bodies drained in between, where their own errors would be
+'' muted too.  If a block cannot be closed this way, or the replay popped more
+'' than it pushed, the compile is abandoned instead: going on from a skewed
+'' stack is what hangs.
+private sub hReplayUnwind( byref st as FB_PARSERSTATE )
+	'' an abandoned compile stops at the next boundary anyway
+	if( fbShouldContinue( ) = FALSE ) then
+		exit sub
+	end if
+
+	if( parser.stmt.stk.tos = st.stmttos ) then
+		exit sub
+	end if
+
+	'' only what the replay pushed itself may be closed
+	dim as TSTACKNODE ptr n = parser.stmt.stk.tos
+	while( (n <> NULL) andalso (n <> st.stmttos) )
+		n = n->prev
+	wend
+	if( n <> st.stmttos ) then
+		errAbort( )
+		exit sub
+	end if
+
+	dim as integer wasmuted = errMute( TRUE )
+	genunwinding += 1
+
+	while( parser.stmt.stk.tos <> st.stmttos )
+		dim as TSTACKNODE ptr before = parser.stmt.stk.tos
+		dim as string text = hCloserText( stackGetTOS( @parser.stmt.stk ) )
+		if( len( text ) = 0 ) then
+			exit while
+		end if
+
+		'' a fresh token ring over the new text, still in the replay's own
+		'' lexer context (and so still with the preprocessor off)
+		dim as integer linenum = lexLineNum( )
+		dim as integer reclevel = lex.ctx->reclevel
+		lexInit( LEX_TKCTX_CONTEXT_GENERIC )
+		lex.ctx->reclevel = reclevel
+		hLoadReplayText( text )
+		lex.ctx->linenum = linenum
+		lex.ctx->replayline = linenum
+
+		cProgram( )
+
+		if( (parser.stmt.stk.tos = before) orelse (fbShouldContinue( ) = FALSE) ) then
+			exit while
+		end if
+	wend
+
+	genunwinding -= 1
+	errMute( wasmuted )
+
+	if( parser.stmt.stk.tos <> st.stmttos ) then
+		errAbort( )
+	end if
+end sub
+
 sub genReplayEnd( byref st as FB_PARSERSTATE )
+	hReplayUnwind( st )
+
 	lex.ctx->reclevel -= 1
 	lexPopCtx( )
+	symbChainpoolPop( )
 	genRestoreState( st )
 end sub
 
@@ -441,9 +574,31 @@ type GENINSTCTX
 	'' 'extends Inner( of T )' instantiates Inner BEFORE the outer struct is
 	'' begun, so the inner replay would otherwise consume the outer's tag.
 	pendalias       as zstring ptr
+
+	'' The synthetic namespace of the instantiation whose text is being replayed
+	'' right now -- the one holding its type-parameter TYPEDEFs -- or NULL
+	'' outside every generic replay.  Saved and restored around each replay, so
+	'' it always names the INNERMOST one.
+	''
+	'' Lambdas record it when they are captured and are only drained under the
+	'' same value: see genCurrentInstNamespc( ) and lambdaDrainBodies( ).
+	curinstns       as FBSYMBOL ptr
 end type
 
 dim shared as GENINSTCTX genctx2
+
+'' The instantiation namespace a replay is currently parsing inside, or NULL.
+''
+'' A lambda body is parsed later than it is written, at the next statement
+'' boundary.  A generic body replay has statement boundaries of its own, so
+'' without this a lambda written OUTSIDE any generic, but still pending when a
+'' generic body was replayed, got its body parsed INSIDE that instantiation --
+'' its type parameters in scope ahead of the lambda's own parameters and
+'' locals.  'function( byref t as const string ) ... len( t )' then read
+'' 'len( T )', the size of the type, and the predicate was always true.
+function genCurrentInstNamespc( ) as FBSYMBOL ptr
+	function = genctx2.curinstns
+end function
 
 '' Internal name of every instantiated struct, inside its own synthetic
 '' namespace.  Never user-visible: mangling goes through the ALIAS.
@@ -619,6 +774,34 @@ private function hCacheFind _
 	function = NULL
 end function
 
+'' How an instantiated struct is written, e.g. "Box( of long )", and the
+'' generic it came from -- or NULL.  For diagnostics and typeof( ): the struct's
+'' own name is the internal __FBGENINST inside a namespace named after the
+'' mangled key, and messages read '$GEN$$BOX$L$.__FBGENINST' from it.
+function genInstDesc _
+	( _
+		byval inst as FBSYMBOL ptr, _
+		byref gensym as FBSYMBOL ptr _
+	) as zstring ptr
+
+	gensym = NULL
+
+	if( genctx2.inited = FALSE ) then
+		return NULL
+	end if
+
+	dim as FB_GENINST ptr n = listGetHead( @genctx2.list )
+	while( n )
+		if( (n->inst = inst) andalso (n->desc <> NULL) ) then
+			gensym = n->gensym
+			return n->desc
+		end if
+		n = listGetNext( n )
+	wend
+
+	function = NULL
+end function
+
 sub genInstCacheEnd( )
 	if( genctx2.inited ) then
 		dim as FB_GENINST ptr n = listGetHead( @genctx2.list )
@@ -784,6 +967,8 @@ private sub hReplayProcBody _
 	'' Bind the type parameters: they are TYPEDEFs living in this
 	'' instantiation's synthetic namespace, and __FBGENINST resolves there too.
 	symbNestBegin( entry->nsp, FALSE )
+	dim as FBSYMBOL ptr savedinstns = genctx2.curinstns
+	genctx2.curinstns = entry->nsp
 
 	errPushInstLocation( entry->desc, entry->instfile, entry->instline )
 
@@ -800,6 +985,7 @@ private sub hReplayProcBody _
 
 	errPopInstLocation( )
 
+	genctx2.curinstns = savedinstns
 	symbNestEnd( FALSE )
 
 	genLeaveGlobalScope( gs )
@@ -827,6 +1013,19 @@ sub genDrainProcBodies( )
 	dim as integer maxwork = env.clopt.maxinstdepth * 1024
 
 	do
+		'' Nothing more once the compile is being abandoned (-maxerr reached,
+		'' or a restart).  A body whose replay stopped there was cut off in
+		'' mid-procedure: its procedure and the member's parent type are still
+		'' open on the symbol nest stack, ABOVE the instantiation's namespace,
+		'' so hReplayProcBody's symbNestEnd pops the procedure and leaves the
+		'' namespace nested.  Replaying the next body nests that namespace a
+		'' second time, its hash table goes into the nested-hash list twice and
+		'' the list turns into a cycle: every later lookup spins forever, after
+		'' "Too many errors, exiting" was already printed.
+		if( fbShouldContinue( ) = FALSE ) then
+			exit do
+		end if
+
 		dim as FB_GENPENDING ptr p = listGetHead( @genctx2.pending )
 		dim as integer didwork = FALSE
 
@@ -867,6 +1066,54 @@ end sub
 '' itself produce the same text, so they share one instantiation rather than
 '' silently producing two incompatible types.  The same call is what
 '' symbAddArrayDescriptorType() uses to key array descriptor types.
+'' The id of an instantiation's synthetic namespace: the canonical key, prefixed
+'' with the namespace the generic was DECLARED in, with the characters that are
+'' not legal in an identifier folded to '$'.
+''
+'' The synthetic namespace is always created in the global namespace (the
+'' caller has entered it), so without the declaring namespace in its id,
+'' 'Twice( of long )' and 'NS.Twice( of long )' reopened ONE namespace: the
+'' second instantiation found the first one's prototype instead of its own and
+'' the call failed with 'Expected expression' -- or, in a PRINT, printed an
+'' empty line.  Same for two same-named generic TYPEs.  Still deterministic,
+'' which the comment in genInstantiateType says it must be.
+private function hInstNamespaceId _
+	( _
+		byval gensym as FBSYMBOL ptr, _
+		byref id as const string _
+	) as string
+
+	dim as FBSYMBOL ptr glob = @symbGetGlobalNamespc( )
+	dim as FBSYMBOL ptr ns = symbGetNamespace( gensym )
+	dim as string key = id, nspid = "$gen$"
+
+	do while( (ns <> NULL) andalso (ns <> glob) )
+		key = *symbGetName( ns ) + "." + key
+		ns = symbGetNamespace( ns )
+	loop
+
+	for i as integer = 1 to len( key )
+		select case key[i-1]
+		case asc( "<" ), asc( ">" ), asc( "," ), asc( "$" ), asc( "." )
+			nspid += "$"
+		case else
+			nspid += chr( key[i-1] )
+		end select
+	next
+
+	function = nspid
+end function
+
+'' Record the generic's declaring namespace on the synthetic one, for the
+'' mangler (see FBS_NAMESPACE.declns): a generic declared in NS mangles as a
+'' member of NS, as a C++ template there does.
+private sub hTagInstNamespace( byval nsp as FBSYMBOL ptr, byval gensym as FBSYMBOL ptr )
+	dim as FBSYMBOL ptr declns = symbGetNamespace( gensym )
+	if( declns <> @symbGetGlobalNamespc( ) ) then
+		nsp->nspc.declns = declns
+	end if
+end sub
+
 private function hArgKey _
 	( _
 		byval gensym as FBSYMBOL ptr, _
@@ -889,6 +1136,44 @@ private function hArgKey _
 
 	function = id
 end function
+
+'' Rebind a procedure-pointer type argument declared in a procedure's scope to
+'' the global prototype with the same signature.  Called once the
+'' instantiation is in the global scope (genEnterGlobalScope), which is what
+'' makes symbAddProcPtrFromFunction produce the global one.
+''
+'' A procedure-pointer type written inside a procedure -- 'dim p as function(
+'' byref x as T ) as boolean', or a lambda's own type -- gets its prototype in
+'' that procedure's scope (symbLookupInternallyMangledSubtype), and the scope
+'' deletes it at 'end sub'.  An instantiation outlives that: its member bodies
+'' and a generic procedure's body are replayed at the next module-level
+'' statement boundary, after the scope is gone, and every later use of the
+'' same arguments hits the cache.  The type parameter was then bound to freed
+'' memory: 'Aplica( v, lambda )' written inside a generic body compiled
+'' Aplica's 'fn( v )' against a garbage prototype -- "Expected ')', found 'v'"
+'' -- and in an ordinary procedure it worked only by luck.
+''
+'' The prototypes are keyed by their mangled signature, so the cache key and
+'' the type's identity for overload resolution are unchanged; only its
+'' lifetime is.  A signature that names a procedure-LOCAL UDT keeps that UDT's
+'' own lifetime problem, as any type argument naming one does (see
+'' genEnterGlobalScope).
+private sub hGlobalizeProcPtrArgs _
+	( _
+		argsubtype() as FBSYMBOL ptr, _
+		byval argcount as integer _
+	)
+
+	for i as integer = 0 to argcount-1
+		dim as FBSYMBOL ptr s = argsubtype(i)
+		if( s <> NULL ) then
+			'' a real procedure is never local: only a procptr prototype is
+			if( symbIsProc( s ) andalso symbIsLocal( s ) ) then
+				argsubtype(i) = symbAddProcPtrFromFunction( s )
+			end if
+		end if
+	next
+end sub
 
 '' Instantiate a generic TYPE|UNION for one argument list.
 ''
@@ -970,23 +1255,18 @@ function genInstantiateType _
 	'' the request came from.
 	genEnterGlobalScope( gs, gensym, TRUE )
 
-	nspid = "$gen$"
-	for i as integer = 1 to len( id )
-		select case id[i-1]
-		case asc( "<" ), asc( ">" ), asc( "," ), asc( "$" )
-			nspid += "$"
-		case else
-			nspid += chr( id[i-1] )
-		end select
-	next
+	nspid = hInstNamespaceId( gensym, id )
 	nsp = symbAddNamespace( strptr( nspid ), NULL )
 	if( nsp = NULL ) then
 		genLeaveGlobalScope( gs )
 		return NULL
 	end if
 	nsp->attrib or= FB_SYMBATTRIB_GENERICSCOPE
+	hTagInstNamespace( nsp, gensym )
 
 	symbNestBegin( nsp, FALSE )
+	dim as FBSYMBOL ptr savedinstns = genctx2.curinstns
+	genctx2.curinstns = nsp
 
 	'' Publish a forward reference under the instantiated name BEFORE the body is
 	'' replayed, and cache it.  A generic whose body mentions itself --
@@ -1002,7 +1282,9 @@ function genInstantiateType _
 		entry->inprogress = TRUE
 	end if
 
-	'' bind each type parameter
+	'' bind each type parameter -- to a global prototype, if it is a procedure
+	'' pointer type from a procedure's scope
+	hGlobalizeProcPtrArgs( argsubtype(), argcount )
 	prm = gensym->gen.paramhead
 	for i as integer = 0 to argcount-1
 		symbAddTypedef( symbGetName( prm ), argdtype(i), argsubtype(i), _
@@ -1111,6 +1393,7 @@ function genInstantiateType _
 
 	errPopInstLocation( )
 
+	genctx2.curinstns = savedinstns
 	symbNestEnd( FALSE )
 
 	'' find what the replay built -- the STRUCT, never the forward reference that
@@ -1206,15 +1489,7 @@ function genInstantiateProc _
 
 	genEnterGlobalScope( gs, gensym, TRUE )
 
-	nspid = "$gen$"
-	for i as integer = 1 to len( id )
-		select case id[i-1]
-		case asc( "<" ), asc( ">" ), asc( "," ), asc( "$" )
-			nspid += "$"
-		case else
-			nspid += chr( id[i-1] )
-		end select
-	next
+	nspid = hInstNamespaceId( gensym, id )
 
 	nsp = symbAddNamespace( strptr( nspid ), NULL )
 	if( nsp = NULL ) then
@@ -1222,10 +1497,15 @@ function genInstantiateProc _
 		return NULL
 	end if
 	nsp->attrib or= FB_SYMBATTRIB_GENERICSCOPE
+	hTagInstNamespace( nsp, gensym )
 
 	symbNestBegin( nsp, FALSE )
+	dim as FBSYMBOL ptr savedinstns = genctx2.curinstns
+	genctx2.curinstns = nsp
 
-	'' bind each type parameter
+	'' bind each type parameter -- to a global prototype, if it is a procedure
+	'' pointer type from a procedure's scope
+	hGlobalizeProcPtrArgs( argsubtype(), argcount )
 	prm = gensym->gen.paramhead
 	for i as integer = 0 to argcount-1
 		symbAddTypedef( symbGetName( prm ), argdtype(i), argsubtype(i), _
@@ -1314,6 +1594,7 @@ function genInstantiateProc _
 
 	errPopInstLocation( )
 
+	genctx2.curinstns = savedinstns
 	symbNestEnd( FALSE )
 
 	if( body->op <> INVALID ) then
@@ -1398,6 +1679,11 @@ type FB_GENPARAMPAT
 	ptrlevels       as integer                  '' 'T ptr ptr' -> 2
 	matched         as integer                  '' pattern understood at all?
 
+	'' A procedure pointer type, 'sub|function( ... ) ...' (see hScanProcType).
+	'' paramidx/ptrlevels then describe the FUNCTION's result, and the
+	'' argument's result type is what binds.
+	isproc          as integer
+
 	'' A nested position, 'G( of T )'.  Needed by generic global operators,
 	'' whose parameters are almost always of that shape -- there is no way to
 	'' write explicit type arguments at an operator's use site, so a nested
@@ -1411,6 +1697,10 @@ type FB_GENPARAMPAT
 	nestedcount     as integer
 	nestedname      as string
 	nestedidx       ( 0 to FB_MAXGENERICARGS-1 ) as integer
+
+	'' 'as T = expr' -- the parameter has a default and the argument may be
+	'' omitted at an inferred call; an omitted one binds nothing.
+	hasdefault      as integer
 end type
 
 '' Which type parameter does this name refer to?  -1 if none.
@@ -1505,6 +1795,104 @@ private function hScanNested _
 	function = w
 end function
 
+'' 'sub|function [callconv] ( ... ) [as [byref] [const] R]' at the current
+'' header token -- a parameter whose type is a procedure pointer.
+''
+'' Without this the scan below took the type after the LAST 'as' at depth 1,
+'' which for 'byval fn as function( ) as R' is the result: R was bound to the
+'' whole procptr type of the argument, 'function( ) as string', and the
+'' instantiation compiled with two warnings and returned garbage.
+''
+'' Only the result is modelled: 'function( ... ) as R' binds R to the result
+'' type of the argument.  The parameter list is skipped; a type parameter used
+'' only there binds nothing, and inference asks for explicit type arguments.
+'' Returns the last token taken (the result's type name, or the ')' of the
+'' parameter list); the caller carries on after it, so a 'ptr' after the
+'' result counts towards ptrlevels.
+private function hScanProcType _
+	( _
+		byval gensym as FBSYMBOL ptr, _
+		byval n as FB_GENTOK ptr, _
+		byref p as FB_GENPARAMPAT _
+	) as FB_GENTOK ptr
+
+	dim as integer isfunc = (ucase( *n->text ) = "FUNCTION")
+	dim as FB_GENTOK ptr w = n
+
+	p.isproc = TRUE
+	p.matched = FALSE
+	p.paramidx = -1
+
+	'' an optional calling convention, then the '('
+	do
+		if( w->next = NULL ) then
+			return w
+		end if
+		select case ucase( *w->next->text )
+		case "CDECL", "STDCALL", "PASCAL", "THISCALL"
+			w = w->next
+		case "("
+			exit do
+		case else
+			return w
+		end select
+	loop
+
+	'' the parameter list, balanced
+	dim as integer depth = 0
+	do
+		w = w->next
+		select case *w->text
+		case "("
+			depth += 1
+		case ")"
+			depth -= 1
+		end select
+		if( (depth = 0) orelse (w->next = NULL) ) then
+			exit do
+		end if
+	loop
+
+	if( isfunc = FALSE ) then
+		return w
+	end if
+
+	'' [byref] 'as' [byref] [const] R -- 'function( ) byref as R' is how a
+	'' procptr type returns BYREF
+	if( w->next = NULL ) then
+		return w
+	end if
+	if( ucase( *w->next->text ) = "BYREF" ) then
+		w = w->next
+		if( w->next = NULL ) then
+			return w
+		end if
+	end if
+	if( ucase( *w->next->text ) <> "AS" ) then
+		return w
+	end if
+	w = w->next
+
+	while( w->next <> NULL )
+		select case ucase( *w->next->text )
+		case "BYREF", "CONST"
+			w = w->next
+		case else
+			exit while
+		end select
+	wend
+
+	if( w->next = NULL ) then
+		return w
+	end if
+	w = w->next
+
+	p.paramidx = hTypeParamIndex( gensym, w->text )
+	p.matched = (p.paramidx >= 0)
+
+	function = w
+end function
+
 '' Walk the captured header and describe each parameter's declared type.
 ''
 '' Returns the number of parameters found.  Tokens look like
@@ -1521,6 +1909,7 @@ private function hScanParamPatterns _
 	dim as FB_GENTOK ptr n = hdr
 	dim as integer depth = 0, count = 0
 	dim as integer sawas = FALSE
+	dim as integer indefault = FALSE
 
 	'' skip to just inside the opening '('
 	while( n andalso (*n->text <> "(") )
@@ -1536,6 +1925,8 @@ private function hScanParamPatterns _
 	pat( 0 ).ptrlevels = 0
 	pat( 0 ).matched = FALSE
 	pat( 0 ).nestedcount = 0
+	pat( 0 ).isproc = FALSE
+	pat( 0 ).hasdefault = FALSE
 
 	while( n )
 		dim as string t = *n->text
@@ -1560,15 +1951,25 @@ private function hScanParamPatterns _
 			pat( count ).ptrlevels = 0
 			pat( count ).matched = FALSE
 			pat( count ).nestedcount = 0
+			pat( count ).isproc = FALSE
+			pat( count ).hasdefault = FALSE
 			sawas = FALSE
-		elseif( depth = 1 ) then
-			if( ucase( t ) = "AS" ) then
+			indefault = FALSE
+		elseif( (depth = 1) andalso (indefault = FALSE) ) then
+			if( sawas andalso (t = "=") ) then
+				'' 'as T = expr' -- the type ends here; the default's tokens
+				'' up to the next ',' are not part of it
+				pat( count ).hasdefault = TRUE
+				indefault = TRUE
+			elseif( ucase( t ) = "AS" ) then
 				sawas = TRUE
 				'' a fresh type starts here; forget anything seen before
 				pat( count ).paramidx = -1
 				pat( count ).ptrlevels = 0
 				pat( count ).matched = FALSE
 				pat( count ).nestedcount = 0
+				pat( count ).isproc = FALSE
+				pat( count ).hasdefault = FALSE
 			elseif( sawas ) then
 				select case ucase( t )
 				case "PTR", "POINTER"
@@ -1577,8 +1978,20 @@ private function hScanParamPatterns _
 					end if
 				case "CONST"
 					'' ignore; CONST-ness does not participate
+				case "SUB", "FUNCTION"
+					'' a procedure pointer type -- only as the type's first token
+					if( (pat( count ).paramidx = -1) andalso (pat( count ).nestedcount = 0) andalso _
+					    (pat( count ).isproc = FALSE) ) then
+						n = hScanProcType( gensym, n, pat( count ) )
+					else
+						pat( count ).matched = FALSE
+					end if
 				case else
-					if( (pat( count ).paramidx = -1) andalso (pat( count ).nestedcount = 0) ) then
+					if( pat( count ).isproc ) then
+						'' after a procedure type: whatever it is, it is not
+						'' modelled (a 'ptr' was handled above)
+						pat( count ).matched = FALSE
+					elseif( (pat( count ).paramidx = -1) andalso (pat( count ).nestedcount = 0) ) then
 						dim as integer idx = hTypeParamIndex( gensym, strptr( t ) )
 						if( idx >= 0 ) then
 							pat( count ).paramidx = idx
@@ -1700,6 +2113,20 @@ private function hBindPattern _
 	dim as integer dtype = argdtype
 	dim as FBSYMBOL ptr subtype = argsubtype
 
+	'' 'function( ... ) as R' -- the argument has to be a procedure pointer,
+	'' and R binds to its result.  A capturing lambda is a closure struct, not
+	'' a procptr, and does not fit.
+	if( p.isproc ) then
+		if( typeGetDtAndPtrOnly( dtype ) <> typeAddrOf( FB_DATATYPE_FUNCTION ) ) then
+			return FALSE
+		end if
+		if( subtype = NULL ) then
+			return FALSE
+		end if
+		dtype = symbGetFullType( subtype )
+		subtype = symbGetSubtype( subtype )
+	end if
+
 	'' 'T ptr' binds T to the pointee
 	for k as integer = 1 to p.ptrlevels
 		if( typeIsPtr( dtype ) = 0 ) then
@@ -1776,8 +2203,11 @@ private function hBindPattern _
 	'' actually wrote -- Max( 1, 2.0 ) must fail rather than promote.  Here
 	'' both arguments are string literals and 'string' is the only type the
 	'' author could have meant.
+	''
+	'' typeGet(), not typeGetDtOnly(): the latter drops the pointer levels, and
+	'' a 'zstring ptr' argument then became 'string' too (TestKit b01).
 	if( p.ptrlevels = 0 ) then
-		select case typeGetDtOnly( dtype )
+		select case typeGet( dtype )
 		case FB_DATATYPE_CHAR, FB_DATATYPE_FIXSTR
 			dtype = FB_DATATYPE_STRING
 			subtype = NULL
@@ -1869,6 +2299,30 @@ private sub hTryOneGlobalOp _
 	genInstantiateProc( gensym, bounddtype(), boundsubtype(), gensym->gen.paramcount )
 end sub
 
+'' The AST_OP a generic operator declaration has when used with one operand.
+''
+'' The declaration records what cOperator() made of the token, and the token
+'' alone cannot tell '-' from negation: the parameter count decides, and that
+'' is only known once the header is parsed (cProcHeader turns SUB, ADD and MUL
+'' with one parameter into NEG, PLUS and DEREF).  The captured header is not
+'' parsed until it is instantiated, so the unary use site maps the other way.
+private function hUnaryOpOf( byval op as integer ) as integer
+	select case op
+	case AST_OP_SUB
+		function = AST_OP_NEG
+	case AST_OP_ADD
+		function = AST_OP_PLUS
+	case AST_OP_MUL
+		function = AST_OP_DEREF
+	case else
+		function = op
+	end select
+end function
+
+'' rdtype = FB_DATATYPE_INVALID for a unary operator: astNewUOP() and the
+'' '*' / '->' overloads on a UDT (astBuildMultiDeref, cMemberDeref) call this
+'' with the one operand, and hTryOneGlobalOp() then only instantiates a generic
+'' declared with exactly one parameter.
 sub genTryInstantiateGlobalOp _
 	( _
 		byval op as integer, _
@@ -1879,11 +2333,17 @@ sub genTryInstantiateGlobalOp _
 	)
 
 	dim as FB_GENOP ptr g = genGetGenericOps( )
+	dim as integer isunary = (rdtype = FB_DATATYPE_INVALID)
 
 	'' the fast path, and the overwhelmingly common one: no generic operators
 	'' were ever declared, so every BOP in the module costs one NULL test
 	while( g )
-		if( g->op = op ) then
+		dim as integer gop = g->op
+		if( isunary ) then
+			gop = hUnaryOpOf( gop )
+		end if
+
+		if( gop = op ) then
 			hTryOneGlobalOp( g->gensym, ldtype, lsubtype, rdtype, rsubtype )
 		end if
 		g = g->nxt
@@ -2001,15 +2461,22 @@ function cGenericProcInferredCall _
 				return NULL
 			end if
 
-			dim as ASTNODE ptr e = cExpression( )
-			if( e = NULL ) then
-				errReport( FB_ERRMSG_EXPECTEDEXPRESSION )
-				return NULL
+			'' an omitted argument, 'f( x, , z )' -- its parameter must have
+			'' a default, checked below
+			dim as ASTNODE ptr e = NULL
+			if( (lexGetToken( ) <> CHAR_COMMA) andalso (lexGetToken( ) <> CHAR_RPRNT) ) then
+				e = cExpression( )
+				if( e = NULL ) then
+					errReport( FB_ERRMSG_EXPECTEDEXPRESSION )
+					return NULL
+				end if
 			end if
 
 			argexpr( argcount ) = e
-			argdtype( argcount ) = astGetFullType( e )
-			argsubtype( argcount ) = astGetSubtype( e )
+			if( e ) then
+				argdtype( argcount ) = astGetFullType( e )
+				argsubtype( argcount ) = astGetSubtype( e )
+			end if
 			argcount += 1
 
 			if( lexGetToken( ) <> CHAR_COMMA ) then
@@ -2031,14 +2498,26 @@ function cGenericProcInferredCall _
 
 	paramcount = hScanParamPatterns( gensym, body->hdrhead, pat() )
 
-	if( paramcount <> argcount ) then
+	if( (paramcount < argcount) orelse (paramcount > FB_MAXGENERICARGS) ) then
 		errReportEx( FB_ERRMSG_CANTINFERTYPEARGS, genGenericName( gensym ) )
 		return NULL
 	end if
 
-	for i as integer = 0 to argcount-1
-		if( hBindPattern( pat( i ), argdtype( i ), argsubtype( i ), _
-		                  bounddtype(), boundsubtype(), isbound() ) = FALSE ) then
+	'' Arguments left out at the end are omitted ones too.  An omitted
+	'' argument binds nothing, so a type parameter that only its parameter
+	'' mentions stays unbound, and is reported below.
+	for i as integer = argcount to paramcount-1
+		argexpr( i ) = NULL
+	next
+
+	for i as integer = 0 to paramcount-1
+		if( argexpr( i ) = NULL ) then
+			if( pat( i ).hasdefault = FALSE ) then
+				errReportEx( FB_ERRMSG_CANTINFERTYPEARGS, genGenericName( gensym ) )
+				return NULL
+			end if
+		elseif( hBindPattern( pat( i ), argdtype( i ), argsubtype( i ), _
+		                      bounddtype(), boundsubtype(), isbound() ) = FALSE ) then
 			errReportEx( FB_ERRMSG_CANTINFERTYPEARGS, genGenericName( gensym ) )
 			return NULL
 		end if
@@ -2058,10 +2537,11 @@ function cGenericProcInferredCall _
 	end if
 
 	'' Build the call from the arguments already parsed.  Same sequence
-	'' cProcArgList uses for its pre-defined args.
+	'' cProcArgList uses for its pre-defined args; a NULL one takes the
+	'' parameter's default, as for an ordinary call.
 	dim as ASTNODE ptr procexpr = astNewCALL( proc, NULL )
 
-	for i as integer = 0 to argcount-1
+	for i as integer = 0 to paramcount-1
 		if( astNewARG( procexpr, argexpr( i ) ) = NULL ) then
 			astDelTree( procexpr )
 			return astBuildFakeCall( proc )

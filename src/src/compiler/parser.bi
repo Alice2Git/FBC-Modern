@@ -477,6 +477,10 @@ declare sub cEndStatement( )
 declare sub cContinueStatement( )
 declare sub cWithStmtBegin( )
 declare sub cWithStmtEnd( )
+
+'' Turn the temporaries in a scope into ordinary locals of that scope, so they
+'' live until it closes (WITH, FOR EACH; body in parser-compound-with.bas).
+declare function hExtendTempLifeTime( byval scp as FBSYMBOL ptr ) as ASTNODE ptr
 declare sub cScopeStmtBegin( )
 declare sub cScopeStmtEnd( )
 
@@ -748,6 +752,14 @@ declare function cMethodCall _
 declare function cCtorCall _
 	( _
 		byval sym as FBSYMBOL ptr _
+	) as ASTNODE ptr
+
+declare function cClosureInvoke( byval clo as FBSYMBOL ptr ) as FBSYMBOL ptr
+
+declare function cClosureCall _
+	( _
+		byval inv as FBSYMBOL ptr, _
+		byval expr as ASTNODE ptr _
 	) as ASTNODE ptr
 
 declare function cUdtMember _
@@ -1200,6 +1212,10 @@ type FB_PARSERSTATE
 	doemit          as integer
 	typeinicount    as integer
 
+	'' the interrupted statement's pending temporaries, which a replay's
+	'' procedure bodies must neither destroy nor add to (astDtorListPark)
+	dtorlist        as AST_DTORLIST_PARKED
+
 	'' input file
 	inf             as FBFILE
 
@@ -1221,14 +1237,26 @@ type FB_GENSCOPE
 	hidelocals       as integer                  '' did this entry bump symb.hidelocals?
 end type
 
+'' declns: the namespace to keep visible when there is no gensym to take it
+'' from (a lambda replay passes the namespace the lambda was written in)
 declare sub genEnterGlobalScope _
 	( _
 		byref gs as FB_GENSCOPE, _
 		byval gensym as FBSYMBOL ptr, _
-		byval hidelocals as integer _
+		byval hidelocals as integer, _
+		byval declns as FBSYMBOL ptr = NULL _
 	)
 
 declare sub genLeaveGlobalScope( byref gs as FB_GENSCOPE )
+
+declare function genCurrentInstNamespc( ) as FBSYMBOL ptr
+
+declare function lambdaOpensHere _
+	( _
+		byval prevtk as integer, _
+		byval prevprevtk as integer, _
+		byval flags as integer _
+	) as integer
 
 declare function genReplayBegin _
 	( _
@@ -1239,19 +1267,27 @@ declare function genReplayBegin _
 	) as integer
 
 declare sub genReplayEnd( byref st as FB_PARSERSTATE )
+declare function genReplayUnwinding( ) as integer
 
 '' The name of a closure struct's call operator. Shared so the call site in
 '' parser-expr-unary.bas can find it.
 #define FB_INVOKE_NAME "__FBINVOKE"
 
 declare function cLambdaExpr( ) as ASTNODE ptr
+declare function genInstDesc _
+	( _
+		byval inst as FBSYMBOL ptr, _
+		byref gensym as FBSYMBOL ptr _
+	) as zstring ptr
 declare sub lambdaDrainBodies( )
+declare function lambdaInHeaderReplay( ) as integer
 
 declare function genFlattenTokens _
 	( _
 		byval tokhead as FB_GENTOK ptr, _
 		byref firstline as integer _
 	) as string
+declare function genLineMark( byval linenum as integer ) as string
 
 '' One out-of-line member body belonging to a generic, e.g.
 ''     sub Stack( of T ).Push( byval x as T ) ... end sub

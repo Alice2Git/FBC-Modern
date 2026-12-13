@@ -50,6 +50,18 @@ type FB_LAMBDA
 	srcfile         as zstring ptr
 	done            as integer
 
+	'' The generic instantiation this lambda was WRITTEN inside -- the namespace
+	'' holding its type parameters -- or NULL when written outside every
+	'' generic. The body is parsed in that context and no other; see
+	'' lambdaDrainBodies( ).
+	instns          as FBSYMBOL ptr
+
+	'' The namespace the lambda is WRITTEN in.  Every replay of it is parsed at
+	'' module level in the global namespace, so this is pushed onto the search
+	'' chain for the replay, as a generic's declaring namespace is; without it
+	'' a lambda body inside 'namespace NS' could not see NS's CONSTs and ENUMs.
+	declns          as FBSYMBOL ptr
+
 	'' capturing lambdas only
 	clo             as FBSYMBOL ptr             '' the synthesised closure struct
 	capcount        as integer
@@ -73,6 +85,20 @@ type FB_LAMBDACTX
 	'' procedure, and the enclosing 'end sub' was reported as
 	'' 'error 126: Expected END FUNCTION'.
 	inreplay        as integer
+
+	'' Non-zero while a lambda HEADER (or closure declaration) is replayed.
+	''
+	'' That replay runs in the middle of the expression the lambda is written
+	'' in, and its cProgram( ) reaches statement boundaries of its own, where
+	'' generic member bodies used to be drained -- with the parser still in
+	'' that expression's state.  FB_PARSEROPT_ISEXPR was still set, so every
+	'' SUB call in statement position inside those bodies was refused as
+	'' 'error 17: Syntax error'.  It needed two lambdas in one statement:
+	'' the second one's header replay drained the bodies of an instantiation
+	'' the first one had caused, as in
+	''     xWhereOn( xWhere( l, lambda1 ), lambda2 )
+	'' See lambdaInHeaderReplay( ).
+	inheader        as integer
 end type
 
 dim shared as FB_LAMBDACTX lambdactx
@@ -98,6 +124,7 @@ private function hAddTok _
 	n->text = ZstrAllocate( len( *text ) )
 	*n->text = *text
 	n->linenum = linenum
+	n->glued = (lexGetAfterSpace( ) = FALSE)
 	n->prev = tail
 	n->next = NULL
 
@@ -196,15 +223,97 @@ private function hCaptureLambdaHeader( byval lam as FB_LAMBDA ptr ) as integer
 	function = TRUE
 end function
 
+'' Does the SUB|FUNCTION at the current token OPEN a lambda?
+''
+'' The parser proper needs no such test: cLambdaExpr( ) is reached from
+'' cAtom( ) only, so there a SUB|FUNCTION is a lambda by position. The two
+'' token-level captures that run BEFORE any parse -- a lambda's own body
+'' (hCaptureLambdaBody below) and a generic procedure's body
+'' (hCaptureProcBody in parser-generic-capture.bas) -- have no position to go
+'' by, and need to know where nested lambdas begin so that a nested
+'' 'END SUB|FUNCTION' is not taken as their own terminator.
+''
+'' Both got it wrong, in opposite directions:
+''   - the generic capture ignored lambdas and stopped at the FIRST
+''     'end <kind>', so a 'function' lambda inside a generic function cut the
+''     generic's body short, and everything after it was parsed at module level;
+''   - the lambda capture counted EVERY SUB|FUNCTION as an opening, so
+''     'function = x' or 'dim cb as sub( )' inside a lambda left it unterminated.
+''
+'' The keywords appear in a procedure body in exactly these other roles, none of
+'' which is followed by what a lambda's header must start with:
+''     function = x              result assignment    -- next is '='
+''     exit sub / end function   block keywords       -- END/EXIT handled by
+''                                                       the callers, next is EOL
+'' and as a procedure TYPE, which IS followed by '(' but only ever in type
+'' position:
+''     dim cb as sub( ... )              after AS
+''     cast( function( ... ) as T, p )   first argument of a type-taking
+''     cptr( ... ) / sizeof( ... ) / typeof( ... )      intrinsic
+''
+'' prevtk / prevprevtk are the two tokens before this one, or INVALID.
+function lambdaOpensHere _
+	( _
+		byval prevtk as integer, _
+		byval prevprevtk as integer, _
+		byval flags as integer _
+	) as integer
+
+	select case lexGetToken( flags )
+	case FB_TK_SUB, FB_TK_FUNCTION
+	case else
+		return FALSE
+	end select
+
+	'' what a lambda header starts with: '(' params, '[' captures, or a
+	'' calling convention -- see hCaptureList( ) and hCaptureLambdaHeader( )
+	select case lexGetLookAhead( 1, flags )
+	case CHAR_LPRNT, CHAR_LBRACKET, _
+	     FB_TK_CDECL, FB_TK_STDCALL, FB_TK_PASCAL, FB_TK_THISCALL
+	case else
+		return FALSE
+	end select
+
+	'' a procedure type
+	if( prevtk = FB_TK_AS ) then
+		return FALSE
+	end if
+
+	if( prevtk = CHAR_LPRNT ) then
+		select case prevprevtk
+		case FB_TK_CAST, FB_TK_CPTR, FB_TK_SIZEOF, FB_TK_TYPEOF
+			return FALSE
+		end select
+	end if
+
+	function = TRUE
+end function
+
 '' Capture the body up to its matching END SUB|FUNCTION, which is consumed but
 '' not recorded.
 ''
-'' DEPTH-COUNTED, not "stop at the first END" the way hCaptureProcBody( ) does.
-'' That one is allowed its shortcut because procedures cannot nest in FreeBASIC;
-'' lambdas can, and a lambda inside a lambda would truncate the outer capture at
-'' the inner one's terminator.
+'' DEPTH-COUNTED: a lambda inside a lambda would otherwise truncate the outer
+'' capture at the inner one's terminator. Only a SUB|FUNCTION that really opens
+'' a lambda counts -- see lambdaOpensHere( ).
+private sub hRecordLamTok _
+	( _
+		byval lam as FB_LAMBDA ptr, _
+		byref prevtk as integer, _
+		byref prevprevtk as integer _
+	)
+
+	hAddTok( lam->tokhead, lam->toktail, lexGetText( ), lexLineNum( ) )
+	prevprevtk = prevtk
+	prevtk = lexGetToken( LAMTOK_FLAGS )
+	lexSkipToken( LAMTOK_FLAGS )
+end sub
+
 private function hCaptureLambdaBody( byval lam as FB_LAMBDA ptr ) as integer
 	dim as integer depth = 1, tk = any
+
+	'' the two tokens before the current one, for lambdaOpensHere( ); the body
+	'' starts after the ':' or EOL that ended the header
+	dim as integer prevtk = FB_TK_STMTSEP, prevprevtk = INVALID
 
 	do
 		tk = lexGetToken( LAMTOK_FLAGS )
@@ -214,13 +323,25 @@ private function hCaptureLambdaBody( byval lam as FB_LAMBDA ptr ) as integer
 			errReport( FB_ERRMSG_UNBALANCEDLAMBDABODY )
 			return FALSE
 
+		'' comments are not part of the body, as in the generic capture: an
+		'' 'end sub' inside one must not end it, and the replay text puts the
+		'' body's first line after a ':' when it starts on the header's line,
+		'' where a comment would swallow the rest
+		case FB_TK_COMMENT, FB_TK_REM
+			do
+				lexSkipToken( LAMTOK_FLAGS )
+				select case lexGetToken( LAMTOK_FLAGS )
+				case FB_TK_EOL, FB_TK_EOF
+					exit do
+				end select
+			loop
+			continue do
+
 		'' 'exit sub' / 'exit function' name the kind without opening one, so
 		'' both tokens are recorded together and the second is never examined
 		case FB_TK_EXIT
-			hAddTok( lam->tokhead, lam->toktail, lexGetText( ), lexLineNum( ) )
-			lexSkipToken( LAMTOK_FLAGS )
-			hAddTok( lam->tokhead, lam->toktail, lexGetText( ), lexLineNum( ) )
-			lexSkipToken( LAMTOK_FLAGS )
+			hRecordLamTok( lam, prevtk, prevprevtk )
+			hRecordLamTok( lam, prevtk, prevprevtk )
 			continue do
 
 		case FB_TK_END
@@ -235,22 +356,23 @@ private function hCaptureLambdaBody( byval lam as FB_LAMBDA ptr ) as integer
 				end if
 
 				'' a nested lambda closing -- record both together, or the
-				'' SUB|FUNCTION would be re-examined and counted as opening one
-				hAddTok( lam->tokhead, lam->toktail, lexGetText( ), lexLineNum( ) )
-				lexSkipToken( LAMTOK_FLAGS )
-				hAddTok( lam->tokhead, lam->toktail, lexGetText( ), lexLineNum( ) )
-				lexSkipToken( LAMTOK_FLAGS )
+				'' SUB|FUNCTION would be re-examined as a possible opening
+				hRecordLamTok( lam, prevtk, prevprevtk )
+				hRecordLamTok( lam, prevtk, prevprevtk )
 				continue do
 			end select
 
 		case FB_TK_SUB, FB_TK_FUNCTION
-			'' a nested lambda opening
-			depth += 1
+			'' a nested lambda opening -- NOT 'function = x', not a procedure
+			'' type such as 'dim cb as sub( )'
+			if( lambdaOpensHere( prevtk, prevprevtk, LAMTOK_FLAGS ) ) then
+				depth += 1
+			end if
 		end select
 
-		hAddTok( lam->tokhead, lam->toktail, lexGetText( ), lexLineNum( ) )
-		lexSkipToken( LAMTOK_FLAGS )
+		hRecordLamTok( lam, prevtk, prevprevtk )
 	loop
+
 
 	function = TRUE
 end function
@@ -294,6 +416,76 @@ private function hKeyword( byval kindtk as integer ) as string
 	function = "function"
 end function
 
+'' Source lines in the replay texts below.
+''
+'' A replay counts lines from the LFs in its text (see lexLineNum), and the text
+'' around a lambda's tokens is the compiler's own: the procedure's name, the
+'' closure struct, the capture aliases.  Every LF of that used to push the body
+'' down -- with one capture, an error on the lambda's second line was reported
+'' five lines further on.  So the header line starts with a line mark of the
+'' header's first line, the capture aliases share the header's last line, and
+'' the body starts from a line mark of its own first line.
+
+'' The header's line mark, at the start of the line the header is pasted into.
+private function hHeaderLineMark( byval lam as FB_LAMBDA ptr ) as string
+	function = genLineMark( lam->hdrhead->linenum )
+end function
+
+'' One BYREF alias per capture, appended to the header line with ':' -- they
+'' have no source line of their own, and an error in one is the capture's,
+'' which the header line shows.
+private function hCaptureAliases( byval lam as FB_LAMBDA ptr ) as string
+	dim as string res
+
+	for i as integer = 0 to lam->capcount-1
+		with lam->caps( i )
+			if( .isref ) then
+				res += " : dim byref as typeof( *this." + .fld + " ) " + _
+				       .id + " = *this." + .fld
+			else
+				res += " : dim byref as typeof( this." + .fld + " ) " + _
+				       .id + " = this." + .fld
+			end if
+		end with
+	next
+
+	function = res
+end function
+
+'' The body and the terminator, to follow the header line.  A body that starts
+'' on the header's own line ('sub( ) : n += 1 : end sub') stays on it.
+private function hBodyText( byval lam as FB_LAMBDA ptr ) as string
+	dim as string kw = hKeyword( lam->kindtk )
+	dim as integer firstline = any
+	dim as string body = genFlattenTokens( lam->tokhead, firstline )
+	dim as string res
+
+	if( lam->tokhead = NULL ) then
+		return LFCHAR + "end " + kw
+	end if
+
+	if( firstline <= lam->hdrtail->linenum ) then
+		'' the header line's own EOL (after a comment) needs no ':'
+		if( *lam->tokhead->text = LFCHAR ) then
+			res = " " + body
+		else
+			res = " : " + body
+		end if
+	else
+		res = LFCHAR + genLineMark( firstline ) + body
+	end if
+
+	'' the terminator on a line of its own, even after a one-line body: an error
+	'' skips the rest of its line, and must not skip the terminator with it
+	if( *lam->toktail->text = LFCHAR ) then
+		res += "end " + kw
+	else
+		res += LFCHAR + "end " + kw
+	end if
+
+	function = res
+end function
+
 '' Replay one lambda's body at module level. Called at a statement boundary,
 '' where a procedure could legitimately have been written by hand.
 private sub hReplayLambdaBody( byval lam as FB_LAMBDA ptr )
@@ -321,33 +513,51 @@ private sub hReplayLambdaBody( byval lam as FB_LAMBDA ptr )
 		''
 		'' typeof( ) avoids needing the captured type as text a second time, and
 		'' works for UDTs, strings and containers alike -- measured.
-		text = kw + " " + *symbGetName( lam->clo ) + "." + FB_INVOKE_NAME + " " + _
-		       genFlattenTokens( lam->hdrhead, firstline ) + LFCHAR
-
-		for i as integer = 0 to lam->capcount-1
-			with lam->caps( i )
-				if( .isref ) then
-					text += "dim byref as typeof( *this." + .fld + " ) " + _
-					        .id + " = *this." + .fld + LFCHAR
-				else
-					text += "dim byref as typeof( this." + .fld + " ) " + _
-					        .id + " = this." + .fld + LFCHAR
-				end if
-			end with
-		next
-
-		text += genFlattenTokens( lam->tokhead, firstline ) + LFCHAR + "end " + kw
+		text = hHeaderLineMark( lam ) + _
+		       kw + " " + *symbGetName( lam->clo ) + "." + FB_INVOKE_NAME + " " + _
+		       genFlattenTokens( lam->hdrhead, firstline ) + _
+		       hCaptureAliases( lam ) + hBodyText( lam )
 	else
-		text = kw + " " + *symbGetName( lam->sym ) + " " + _
-		       genFlattenTokens( lam->hdrhead, firstline ) + LFCHAR + _
-		       genFlattenTokens( lam->tokhead, firstline ) + LFCHAR + _
-		       "end " + kw
+		'' PRIVATE: nothing outside this module can name a lambda, and a
+		'' public one collides at link time when its name is not unique to
+		'' the module.  hModuleTag( ) hashes env.inf.name, which is the
+		'' HEADER's name when the lambda sits in a generic body declared in
+		'' one -- a replay parses in the generic's own file -- so two modules
+		'' instantiating it the same way produced the same name:
+		''     multiple definition of `L51B1FEBCEBAAF5CD_LT_0003'
+		'' Module-private like a generic instantiation's procedures.  The
+		'' prototype stays a plain 'declare': a PRIVATE body completes it.
+		text = hHeaderLineMark( lam ) + "private " + _
+		       kw + " " + *symbGetName( lam->sym ) + " " + _
+		       genFlattenTokens( lam->hdrhead, firstline ) + hBodyText( lam )
 	end if
 
 
 	'' hidelocals = FALSE: this replay parses a BODY, and its own locals and
 	'' parameters must shadow normally. See genEnterGlobalScope( ).
-	genEnterGlobalScope( gs, NULL, FALSE )
+	'' A lambda written inside a generic needs that instantiation's type
+	'' parameters. Normally it is drained while that replay is still running
+	'' and the namespace is already nested; if it outlived the replay -- a
+	'' generic TYPE body is parsed by cTypeDecl( ), which has no statement
+	'' boundary to drain at -- and is drained from module level instead,
+	'' re-nest the namespace here. Never on top of a DIFFERENT instantiation:
+	'' lambdaDrainBodies( ) only calls this from the lambda's own context or
+	'' from outside every generic.
+	''
+	'' BEFORE genEnterGlobalScope( ), not after: that is the order the normal
+	'' path runs in (hReplayProcBody nests, then this enters global scope), so
+	'' the instance namespace is visible to LOOKUPS while the CURRENT namespace
+	'' is the global one. Nesting afterwards made the instance namespace the
+	'' current one, the body was defined as a C++-mangled member of it, and the
+	'' global prototype the call site points at was never defined:
+	''     undefined reference to `..._LT_0003'
+	dim as integer nested = FALSE
+	if( (lam->instns <> NULL) andalso (lam->instns <> genCurrentInstNamespc( )) ) then
+		symbNestBegin( lam->instns, FALSE )
+		nested = TRUE
+	end if
+
+	genEnterGlobalScope( gs, NULL, FALSE, lam->declns )
 
 	lambdactx.inreplay += 1
 	if( genReplayBegin( st, text, lam->srcline, lam->srcfile ) ) then
@@ -357,7 +567,34 @@ private sub hReplayLambdaBody( byval lam as FB_LAMBDA ptr )
 	lambdactx.inreplay -= 1
 
 	genLeaveGlobalScope( gs )
+
+	if( nested ) then
+		symbNestEnd( FALSE )
+	end if
 end sub
+
+'' TRUE while a lambda header or closure declaration is being replayed: a
+'' statement boundary reached inside it is not a real one, and nothing may be
+'' drained there.  See FB_LAMBDACTX.inheader.
+function lambdaInHeaderReplay( ) as integer
+	function = (lambdactx.inheader > 0)
+end function
+
+private function hIsDrainableHere _
+	( _
+		byval lam as FB_LAMBDA ptr, _
+		byval curns as FBSYMBOL ptr _
+	) as integer
+
+	'' outside every generic: anything goes, hReplayLambdaBody( ) restores a
+	'' generic lambda's own namespace itself
+	if( curns = NULL ) then
+		return TRUE
+	end if
+
+	'' inside an instantiation: only that instantiation's own lambdas
+	function = (lam->instns = curns)
+end function
 
 '' Replay every lambda body owed. Safe at any module-level statement boundary,
 '' and cheap when there is nothing to do, which is the common case.
@@ -379,12 +616,30 @@ sub lambdaDrainBodies( )
 
 	lambdactx.draining = TRUE
 
+	'' Which pending bodies may be parsed at THIS boundary.
+	''
+	'' A generic body replay runs cProgram( ), whose statement boundaries call
+	'' here too -- with the instantiation's namespace nested and its type
+	'' parameters visible. Only lambdas written inside that same instantiation
+	'' belong there. Any other pending lambda waits for its own context, at the
+	'' latest the module-level boundary right after the replay, where no
+	'' instantiation is current. Draining it inside the foreign one let 'T'
+	'' shadow a lambda parameter 't' (FreeBASIC is case-insensitive): the
+	'' body silently computed len( T ), or failed with "Variable not declared".
+	dim as FBSYMBOL ptr curns = genCurrentInstNamespc( )
+
 	do
+		'' not once the compile is being abandoned: a replay cut off there
+		'' left its procedure open (see genDrainProcBodies)
+		if( fbShouldContinue( ) = FALSE ) then
+			exit do
+		end if
+
 		dim as FB_LAMBDA ptr p = listGetHead( @lambdactx.list )
 		dim as integer didwork = FALSE
 
 		while( p )
-			if( p->done = FALSE ) then
+			if( (p->done = FALSE) andalso hIsDrainableHere( p, curns ) ) then
 				p->done = TRUE
 				lambdactx.pending -= 1
 				didwork = TRUE
@@ -475,6 +730,19 @@ private function hCaptureList( byval lam as FB_LAMBDA ptr ) as integer
 				return FALSE
 			end if
 
+			'' An array has no single value to copy and no reference form to
+			'' point at: what identifies it is its DESCRIPTOR, which a capture
+			'' field built from the element type cannot hold. Refused HERE, at
+			'' the capture list, because the failure otherwise surfaced much
+			'' later and elsewhere -- inside the closure's own instantiation,
+			'' as "error 72: Array not dimensioned" against a generic the user
+			'' never wrote. Capture a container instead: FB.Array( of T ) is a
+			'' struct and captures like any other value.
+			if( symbIsArray( .sym ) ) then
+				errReportEx( FB_ERRMSG_CAPTUREISARRAY, .id )
+				return FALSE
+			end if
+
 			.fld = "__cap_" & .id
 		end with
 
@@ -512,20 +780,90 @@ end function
 '' The field types come from symbTypeToStr( ) on the captured symbol, because the
 '' hoisted declaration cannot name the types of locals that are not in scope
 '' there -- 'typeof( total )' would not resolve at module level.
+'' '__C0', '__C1', ... -- a closure's own capture-type placeholders.
+''
+'' A closure written inside ANOTHER closure's body is built while that one's
+'' instantiation is being replayed, so the enclosing instance namespace holds
+'' the outer closure's placeholders next to any real type parameters. They are
+'' internal -- user code never names them, and the capture aliases are declared
+'' through 'typeof', not through them -- and passing them on would collide with
+'' the inner closure's own: "error 334: Duplicated type parameter, __C0".
+private function hIsClosurePlaceholder( byval id as const zstring ptr ) as integer
+	if( len( *id ) < 4 ) then
+		return FALSE
+	end if
+	if( ucase( left( *id, 3 ) ) <> "__C" ) then
+		return FALSE
+	end if
+	for i as integer = 3 to len( *id ) - 1
+		select case (*id)[i]
+		case asc( "0" ) to asc( "9" )
+		case else
+			return FALSE
+		end select
+	next
+	function = TRUE
+end function
+
 private function hBuildClosure _
 	( _
 		byval lam as FB_LAMBDA ptr, _
 		byref cloid as zstring, _
-		byref hdr as string, _
-		byref body as string _
+		byref hdr as string _
 	) as integer
 
 	dim as FB_PARSERSTATE st
 	dim as FB_GENSCOPE gs
 	dim as string text
 	dim as string kw = hKeyword( lam->kindtk )
-	dim as integer argdtype( 0 to LAMBDA_MAXCAPTURES-1 )
-	dim as FBSYMBOL ptr argsubtype( 0 to LAMBDA_MAXCAPTURES-1 )
+	dim as integer argdtype( )
+	dim as FBSYMBOL ptr argsubtype( )
+
+	'' The ENCLOSING instantiation's type parameters, when the lambda is written
+	'' inside a generic body.
+	''
+	'' The closure is a generic of its own and is replayed in its OWN
+	'' instantiation's namespace, where the outer generic's 'T' does not exist:
+	''     function F( of T )( byref a as T ) as long
+	''         var q = sub[ byref k ]( byval x as T ) ...
+	''         -- error 59: Illegal specification, at parameter 1 (x)
+	'' and 'T' in the body was "Variable not declared". So the closure takes
+	'' them as extra type parameters, under the SAME names, bound to the same
+	'' types -- the lambda's header and body then mean exactly what they meant
+	'' where they were written, with no rewriting and no namespace juggling.
+	''
+	'' The instance namespace holds one TYPEDEF per type parameter, bound by
+	'' genInstantiateType( ) / genInstantiateProc( ) in declaration order; a
+	'' generic body cannot add typedefs of its own to it.
+	dim as integer outercount = 0
+	dim as FBSYMBOL ptr outer( )
+	if( lam->instns ) then
+		dim as FBSYMBOL ptr it = symbGetNamespaceTbHead( lam->instns )
+		while( it )
+			if( symbIsTypedef( it ) andalso (hIsClosurePlaceholder( symbGetName( it ) ) = FALSE) ) then
+				redim preserve outer( 0 to outercount )
+				outer( outercount ) = it
+				outercount += 1
+			end if
+			it = it->next
+		wend
+	end if
+
+	dim as integer argcount = lam->capcount + outercount
+	redim argdtype( 0 to argcount-1 )
+	redim argsubtype( 0 to argcount-1 )
+
+	'' '__C0, __C1, ..., T, F' -- the placeholders, then the outer names
+	dim as string params
+	for i as integer = 0 to lam->capcount-1
+		if( i > 0 ) then
+			params += ", "
+		end if
+		params += "__C" & i
+	next
+	for i as integer = 0 to outercount-1
+		params += ", " + *symbGetName( outer( i ) )
+	next
 
 	'' The closure is declared as a GENERIC, with one type parameter per
 	'' capture, and then instantiated with the captured symbols' real types.
@@ -541,14 +879,7 @@ private function hBuildClosure _
 	''
 	'' The declaration below mentions only the placeholders, so it is always
 	'' valid source whatever is captured.
-	text = "type " + cloid + "( of "
-	for i as integer = 0 to lam->capcount-1
-		if( i > 0 ) then
-			text += ", "
-		end if
-		text += "__C" & i
-	next
-	text += " )" + LFCHAR
+	text = "type " + cloid + "( of " + params + " )" + LFCHAR
 
 	for i as integer = 0 to lam->capcount-1
 		with lam->caps( i )
@@ -560,39 +891,24 @@ private function hBuildClosure _
 		end with
 	next
 
-	text += "declare " + kw + " " + FB_INVOKE_NAME + " " + hdr + LFCHAR
+	'' the header's own line, for an error in it (the struct's other lines have
+	'' none in the source; they are never wrong)
+	text += hHeaderLineMark( lam ) + "declare " + kw + " " + FB_INVOKE_NAME + " " + hdr + LFCHAR
 	text += "end type" + LFCHAR
 
 	'' The member body goes in the SAME replay, as an out-of-line body of the
 	'' generic. The generics machinery then owns it -- captured with the
 	'' generic, replayed once per instantiation -- so lambdas no longer queue
-	'' capturing bodies on their own pending list at all.
-	text += kw + " " + cloid + "( of "
-	for i as integer = 0 to lam->capcount-1
-		if( i > 0 ) then
-			text += ", "
-		end if
-		text += "__C" & i
-	next
-	text += " )." + FB_INVOKE_NAME + " " + hdr + LFCHAR
-
+	'' capturing bodies on their own pending list at all.  The capture keeps the
+	'' lines the marks below give it, and genFlattenTokens( ) puts them back.
+	''
 	'' One BYREF alias per capture, so the body is replayed unchanged and
 	'' FreeBASIC's own scoping decides what a colliding local means.
-	for i as integer = 0 to lam->capcount-1
-		with lam->caps( i )
-			if( .isref ) then
-				text += "dim byref as typeof( *this." + .fld + " ) " + _
-				        .id + " = *this." + .fld + LFCHAR
-			else
-				text += "dim byref as typeof( this." + .fld + " ) " + _
-				        .id + " = this." + .fld + LFCHAR
-			end if
-		end with
-	next
+	text += hHeaderLineMark( lam ) + _
+	        kw + " " + cloid + "( of " + params + " )." + FB_INVOKE_NAME + " " + hdr + _
+	        hCaptureAliases( lam ) + hBodyText( lam )
 
-	text += body + LFCHAR + "end " + kw
-
-	genEnterGlobalScope( gs, NULL, TRUE )
+	genEnterGlobalScope( gs, NULL, TRUE, lam->declns )
 
 	'' see the note in cLambdaExpr: widen the top entry, never empty the stack
 	dim as FB_CMPSTMTSTK ptr stk = stackGetTOS( @parser.stmt.stk )
@@ -604,10 +920,12 @@ private function hBuildClosure _
 
 	env.includerec += 1
 	lambdactx.inreplay += 1
+	lambdactx.inheader += 1
 	if( genReplayBegin( st, text, lam->srcline, lam->srcfile ) ) then
 		cProgram( )
 		genReplayEnd( st )
 	end if
+	lambdactx.inheader -= 1
 	lambdactx.inreplay -= 1
 	env.includerec -= 1
 
@@ -622,6 +940,10 @@ private function hBuildClosure _
 		return FALSE
 	end if
 
+	'' The closure generic lives in the global namespace, but its INVOKE body is
+	'' the lambda's, written in lam->declns: its replays must see that one.
+	gensym->gen.lexns = lam->declns
+
 	'' Instantiate it with the captured variables' ACTUAL types, taken straight
 	'' off their symbols -- never named, never printed, never re-parsed.
 	for i as integer = 0 to lam->capcount-1
@@ -629,8 +951,14 @@ private function hBuildClosure _
 		argsubtype( i ) = symbGetSubtype( lam->caps( i ).sym )
 	next
 
-	genEnterGlobalScope( gs, NULL, TRUE )
-	lam->clo = genInstantiateType( gensym, argdtype(), argsubtype(), lam->capcount )
+	'' ...and the outer type parameters with the types they are bound to here
+	for i as integer = 0 to outercount-1
+		argdtype( lam->capcount + i ) = symbGetFullType( outer( i ) )
+		argsubtype( lam->capcount + i ) = symbGetSubtype( outer( i ) )
+	next
+
+	genEnterGlobalScope( gs, NULL, TRUE, lam->declns )
+	lam->clo = genInstantiateType( gensym, argdtype(), argsubtype(), argcount )
 	genLeaveGlobalScope( gs )
 
 	if( lam->clo = NULL ) then
@@ -673,6 +1001,8 @@ function cLambdaExpr( ) as ASTNODE ptr
 	lam->toktail = NULL
 	lam->srcline = startline
 	lam->done    = TRUE
+	lam->instns  = genCurrentInstNamespc( )
+	lam->declns  = symbGetCurrentNamespc( )
 	lam->clo     = NULL
 	lam->capcount = 0
 	lam->srcfile = ZstrAllocate( len( env.inf.name ) )
@@ -724,9 +1054,8 @@ function cLambdaExpr( ) as ASTNODE ptr
 		end if
 
 		dim as string hdr = genFlattenTokens( lam->hdrhead, firstline )
-		dim as string bdy = genFlattenTokens( lam->tokhead, firstline )
 
-		if( hBuildClosure( lam, id, hdr, bdy ) = FALSE ) then
+		if( hBuildClosure( lam, id, hdr ) = FALSE ) then
 			return NULL
 		end if
 
@@ -749,6 +1078,20 @@ function cLambdaExpr( ) as ASTNODE ptr
 		'' emitted from its DECL node, so without this the generated C used the
 		'' temp without declaring it:
 		''     error: 'TMP$3$1' undeclared (first use in this function)
+		''
+		'' These astAdd( )s run in the MIDDLE of the statement being parsed,
+		'' and an astAdd( ) normally flushes the dtor list -- that is, the
+		'' temporaries of everything parsed so far in this statement.  A
+		'' temporary with a destructor in an earlier argument was then
+		'' destroyed HERE, before the call that fills it, and never after it:
+		''     Use( src.Val_, function[ byval k ]( ... ) ... )
+		'' called Cutie's destructor on uninitialised stack -- a heap
+		'' corruption (0xC0000374) on gas64 and gcc -O 2, a leak with luck.
+		'' Those temporaries belong to the end of the statement; leave them
+		'' registered.
+		dim as integer savedflush = ast.flushdtorlist
+		ast.flushdtorlist = FALSE
+
 		astAdd( astNewDECL( tmp, TRUE ) )
 
 		'' Fill the captures. These are emitted BEFORE the statement being
@@ -759,12 +1102,34 @@ function cLambdaExpr( ) as ASTNODE ptr
 				dim as FBSYMBOL ptr fld = symbLookupByNameAndClass( lam->clo, _
 				                          .fld, FB_SYMBCLASS_FIELD, FALSE )
 				if( fld = NULL ) then
+					ast.flushdtorlist = savedflush
 					return NULL
 				end if
 
 				dim as ASTNODE ptr dst = astBuildVarField( tmp, fld )
 				dim as ASTNODE ptr src = any
-				if( .isref ) then
+
+				'' A BYREF parameter, a BYREF alias ('dim byref as T r = v')
+				'' and an imported symbol are all held as a POINTER to the real
+				'' storage, and reading one means dereferencing it first -- the
+				'' same test astBuildVarField( ) makes just above. Taking the
+				'' symbol at face value captured the pointer instead of what it
+				'' points at:
+				''   BYVAL: the field has the base type, so the store was an
+				''          "Implicit conversion" of a pointer and the value came
+				''          out wrong (the capture never landed at all);
+				''   BYREF: ADDROF over a symbol that IS already the address gave
+				''          the address of the PARAMETER SLOT -- "Suspicious
+				''          pointer assignment", garbage on read, and writes that
+				''          never reached the caller's variable.
+				if( symbIsParamVarByRef( .sym ) orelse symbIsImport( .sym ) orelse symbIsRef( .sym ) ) then
+					'' the pointer the symbol holds IS the address of the
+					'' variable, so BYREF wants it as-is and BYVAL wants its target
+					src = astNewVAR( .sym, , typeAddrOf( symbGetFullType( .sym ) ), symbGetSubtype( .sym ) )
+					if( .isref = FALSE ) then
+						src = astNewDEREF( src )
+					end if
+				elseif( .isref ) then
 					src = astNewADDROF( astNewVAR( .sym ) )
 				else
 					src = astNewVAR( .sym )
@@ -774,6 +1139,8 @@ function cLambdaExpr( ) as ASTNODE ptr
 			end with
 		next
 
+		ast.flushdtorlist = savedflush
+
 		return astNewVAR( tmp )
 	end if
 
@@ -782,11 +1149,12 @@ function cLambdaExpr( ) as ASTNODE ptr
 	'' Replay the HEADER now, as a declaration, so this expression has a real
 	'' FBSYMBOL to take the address of. The body cannot be parsed here -- there
 	'' is already a procedure open -- so only the prototype is created.
-	text = "declare " + kw + " " + id + " " + genFlattenTokens( lam->hdrhead, firstline )
+	text = hHeaderLineMark( lam ) + "declare " + kw + " " + id + " " + _
+	       genFlattenTokens( lam->hdrhead, firstline )
 
 	'' hidelocals = TRUE: a DECLARATION replay creates no locals of its own, and
 	'' the call site's locals must not be visible to it.
-	genEnterGlobalScope( gs, NULL, TRUE )
+	genEnterGlobalScope( gs, NULL, TRUE, lam->declns )
 
 	'' genEnterGlobalScope( ) moves the PARSE to module level, but the
 	'' compound-statement stack still holds whatever is open at the call site --
@@ -810,10 +1178,12 @@ function cLambdaExpr( ) as ASTNODE ptr
 
 	env.includerec += 1
 	lambdactx.inreplay += 1
+	lambdactx.inheader += 1
 	if( genReplayBegin( st, text, startline, lam->srcfile ) ) then
 		cProgram( )
 		genReplayEnd( st )
 	end if
+	lambdactx.inheader -= 1
 	lambdactx.inreplay -= 1
 	env.includerec -= 1
 

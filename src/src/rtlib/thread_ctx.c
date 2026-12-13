@@ -60,6 +60,13 @@ FBCALL void *fb_TlsGetCtx( int index, size_t len, FB_TLS_DESTRUCTOR destructorFn
 	return ctx;
 }
 
+/* Retrieve the TLS context for given key, or NULL if this thread has none
+   yet (unlike fb_TlsGetCtx, never allocates) */
+FBCALL void *fb_TlsPeekCtx( int index )
+{
+	return (void *)FB_TLSGET( __fb_tls_ctxtb[index] );
+}
+
 FBCALL void fb_TlsDelCtx( int index )
 {
 	void *ctx = (void *)FB_TLSGET( __fb_tls_ctxtb[index] );

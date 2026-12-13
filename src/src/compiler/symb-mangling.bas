@@ -51,6 +51,22 @@ declare function hAbbrevAdd _
 	) as FB_MANGLEABBR ptr
 declare sub hMangleTemplateArgs( byref mangled as string, byval sym as FBSYMBOL ptr )
 
+'' The namespace a mangled name continues with, going outwards from ns.
+''
+'' A generic instantiation's synthetic namespace is never emitted itself, and
+'' it always sits in the global namespace, wherever the generic was declared.
+'' Its place is taken by the DECLARING namespace (FBS_NAMESPACE.declns), as a
+'' C++ template in a namespace mangles: otherwise NS.Twice( of long ) and a
+'' global Twice( of long ) got one external name between them.
+private function hMangleParentNs( byval ns as FBSYMBOL ptr ) as FBSYMBOL ptr
+	if( symbIsGenericScope( ns ) ) then
+		if( ns->nspc.declns <> NULL ) then
+			return ns->nspc.declns
+		end if
+	end if
+	function = symbGetNamespace( ns )
+end function
+
 '' inside a namespace or class?
 ''
 '' The synthetic namespace wrapping a generic instantiation does not count:
@@ -62,7 +78,7 @@ private function hIsNested( byval s as FBSYMBOL ptr ) as integer
 		if( symbIsGenericScope( ns ) = FALSE ) then
 			exit while
 		end if
-		ns = symbGetNamespace( ns )
+		ns = hMangleParentNs( ns )
 	wend
 	function = (ns <> @symbGetGlobalNamespc( ))
 end function
@@ -701,7 +717,7 @@ sub symbMangleType _
 			if( symbIsGenericScope( ns ) = FALSE ) then
 				exit while
 			end if
-			ns = symbGetNamespace( ns )
+			ns = hMangleParentNs( ns )
 		wend
 
 		if( ns = @symbGetGlobalNamespc( ) ) then
@@ -875,7 +891,7 @@ private sub hMangleNamespace _
 		'' the one that does get emitted.
 		dim as FBSYMBOL ptr h = ns
 		while( (h <> NULL) andalso symbIsGenericScope( h ) )
-			h = symbGetNamespace( h )
+			h = hMangleParentNs( h )
 		wend
 
 		if( (h <> NULL) andalso (h <> @symbGetGlobalNamespc( )) ) then
@@ -895,7 +911,7 @@ private sub hMangleNamespace _
 			tos += 1
 			nsStk(tos) = ns
 		end if
-		ns = symbGetNamespace( ns )
+		ns = hMangleParentNs( ns )
 	loop until( ns = @symbGetGlobalNamespc( ) )
 
 	'' nothing left to emit?
@@ -932,6 +948,26 @@ private sub hMangleVariable( byval sym as FBSYMBOL ptr )
 		docpp = hDoCppMangling( sym )
 	end if
 
+	'' A variable can land in a generic instantiation's synthetic namespace:
+	'' the temporary that typeof( f( ) ) creates while the instance's header is
+	'' replayed (a result with a destructor, -exx, a result returned through a
+	'' hidden pointer).  hMangleNamespace skips that namespace, so with the
+	'' generic at toplevel nothing wraps the id, and its length prefix made it
+	'' '6TMP$4$' / '7LT_0004' -- no C or asm name.  The id goes out bare then,
+	'' as it does for any other module-level temporary.  (Not docpp = FALSE:
+	'' the backends still emit the symbol as a global, and the asm backend
+	'' would name a non-static local after the frame register.)
+	dim as integer bareid = FALSE
+	if( docpp andalso (symbGetMangling( sym ) <> FB_MANGLING_CPP) ) then
+		if( (sym->attrib and (FB_SYMBATTRIB_PUBLIC or FB_SYMBATTRIB_EXTERN or _
+		                      FB_SYMBATTRIB_SHARED or FB_SYMBATTRIB_COMMON or _
+		                      FB_SYMBATTRIB_STATIC)) = 0 ) then
+			if( symbIsGenericScope( symbGetNamespace( sym ) ) ) then
+				bareid = (hIsNested( sym ) = FALSE)
+			end if
+		end if
+	end if
+
 	'' prefix
 	'' public global/static?
 	if( sym->attrib and (FB_SYMBATTRIB_PUBLIC or FB_SYMBATTRIB_EXTERN or _
@@ -951,8 +987,16 @@ private sub hMangleVariable( byval sym as FBSYMBOL ptr )
 		select case( env.clopt.target )
 		case FB_COMPTARGET_WIN32, FB_COMPTARGET_CYGWIN
 			'' Win32 import? Add same prefix as done by gcc
+			'' (the import pointer is __imp__X on win32, where the
+			'' underscore prefix comes first, and __imp_X on win64, which
+			'' has no underscore prefix: '_imp__' made _imp__X there, which
+			'' no import library defines)
 			if( symbIsImport( sym ) ) then
-				mangled += "_imp__"
+				if( fbIs64bit( ) ) then
+					mangled += "__imp_"
+				else
+					mangled += "_imp__"
+				end if
 			end if
 		end select
 
@@ -1107,7 +1151,7 @@ private sub hMangleVariable( byval sym as FBSYMBOL ptr )
 
 	if( len( id ) > 0 ) then
 		'' id length (C++ only) followed by the id itself
-		if( docpp ) then
+		if( docpp andalso (bareid = FALSE) ) then
 			mangled += str( len( id ) )
 		end if
 		mangled += id

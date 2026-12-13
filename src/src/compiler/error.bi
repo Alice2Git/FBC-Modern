@@ -362,6 +362,9 @@ enum FB_ERRMSG
 	FB_ERRMSG_CAPTURENEEDSMODE
 	FB_ERRMSG_CAPTUREUNDECLARED
 	FB_ERRMSG_CLOSURETOPROCPTR
+	FB_ERRMSG_CAPTUREISARRAY
+	FB_ERRMSG_ITERATORNOTATYPE
+	FB_ERRMSG_GENERICMETHOD
 
 	FB_ERRMSGS
 end enum
@@ -421,6 +424,7 @@ enum FB_WARNINGMSG
 	FB_WARNINGMSG_MISSINGANDROIDSYSROOT
 	FB_WARNINGMSG_INVALIDUNICODESEQUENCE
 	FB_WARNINGMSG_SURROGATEPAIR
+	FB_WARNINGMSG_MUSTUSEIGNORED
 
 	FB_WARNINGMSGS
 end enum
@@ -442,6 +446,8 @@ declare sub errPreInit( )
 declare sub errInit( )
 declare sub errEnd( )
 declare sub errHideFurtherErrors( )
+declare function errMute( byval mute as integer ) as integer
+declare sub errAbort( )
 declare function errGetCount( ) as integer
 
 declare sub errPushParamLocation _

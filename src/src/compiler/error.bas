@@ -110,6 +110,7 @@ declare function hMakeParamDesc _
 		( /'FB_WARNINGMSG_MISSINGANDROIDSYSROOT     '/ 1, @"GCC/Clang didn't provide a proper sysroot. You probably have to pass fbc an argument of the form '-sysroot $NDK/platforms/android-$API/arch-$ARCH'" ), _
 		( /'FB_WARNINGMSG_INVALIDUNICODESEQUENCE    '/ 2, @"Invalid or truncated unicode escape sequence" ), _
 		( /'FB_WARNINGMSG_SURROGATEPAIR             '/ 1, @"Surrogate or surrogate pair in unicode literal" ), _
+		( /'FB_WARNINGMSG_MUSTUSEIGNORED            '/ 2, @"Result of a MUST_USE type discarded" ), _
 		( /'FB_WARNINGMSGS                          '/ 0, @"FB_WARNINGMSGS" ) _
 	}
 
@@ -470,6 +471,9 @@ declare function hMakeParamDesc _
 		/'FB_ERRMSG_CAPTURENEEDSMODE                   '/ @"Every capture needs an explicit BYVAL or BYREF", _
 		/'FB_ERRMSG_CAPTUREUNDECLARED                  '/ @"Captured variable not declared", _
 		/'FB_ERRMSG_CLOSURETOPROCPTR                   '/ @"A capturing lambda cannot convert to a procedure pointer", _
+		/'FB_ERRMSG_CAPTUREISARRAY                     '/ @"An array cannot be captured by a lambda", _
+		/'FB_ERRMSG_ITERATORNOTATYPE                   '/ @"GetIterator( ) must return an iterator TYPE with IsValid( ), Value( ) and MoveNext( ), it returns", _
+		/'FB_ERRMSG_GENERICMETHOD                      '/ @"Generic methods are not supported, a member cannot have type parameters of its own; use a generic SUB or FUNCTION taking the object as a parameter", _
 		/'FB_ERRMSGS                                   '/ @"FB_ERRMSGS"  _
 	}
 
@@ -521,6 +525,24 @@ end sub
 
 sub errHideFurtherErrors( )
 	errctx.hide_further_messages = TRUE
+end sub
+
+'' Silence (or bring back) every error and warning for a while; returns the
+'' previous state, for the caller to restore.  Silenced messages are not
+'' counted either, so they cannot trip -maxerr.
+function errMute( byval mute as integer ) as integer
+	function = errctx.hide_further_messages
+	errctx.hide_further_messages = mute
+end function
+
+'' Give up on the compile without another message -- what made it impossible
+'' to go on was reported already.  fbShouldContinue( ) is FALSE from here on,
+'' just as after "Too many errors, exiting".
+sub errAbort( )
+	if( errctx.cnt < env.clopt.maxerrors ) then
+		errctx.cnt = env.clopt.maxerrors
+	end if
+	errHideFurtherErrors( )
 end sub
 
 function errGetCount( ) as integer

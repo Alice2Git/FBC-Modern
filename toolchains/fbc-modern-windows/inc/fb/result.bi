@@ -14,12 +14,13 @@
 '' Result says "nothing is here, AND this is why".  Use Optional when absence
 '' needs no explanation -- a lookup that missed -- and Result when it does.
 ''
-'' LIBRARY ONLY.  No compiler change, and deliberately no sum type underneath:
-'' this is a T and an E and a flag, not a tagged union.  There is no '?'
-'' operator and no must-use diagnostic, so IGNORING A RESULT STAYS A CONVENTION
-'' rather than an error.  That is the honest limit of a library-only version:
-'' what it buys is that the failure has a type and a name, not that you are
-'' forced to look at it.
+'' A LIBRARY TYPE, deliberately with no sum type underneath: this is a T and
+'' an E and a flag, not a tagged union, and there is no '?' operator.  The one
+'' compiler hook is MUST_USE on the type header: a statement that calls a
+'' function returning a Result and drops the value gets warning 'Result of a
+'' MUST_USE type discarded'.  With warnings treated as failures (as the test
+'' scripts do) an ignored Result no longer builds.  Assigning it to a variable
+'' you never read is still possible; the warning catches the plain slip.
 ''
 '' A DEFAULT-CONSTRUCTED RESULT IS A FAILURE.  'dim r as Result( of long,
 '' string )' is failed, carrying a default-constructed E.  There is no third
@@ -56,7 +57,7 @@
 
 namespace FB
 
-type Result( of T, E )
+type Result( of T, E ) must_use
 	'' The failure slot is named 'f', not the obvious 'e'.  FreeBASIC
 	'' identifiers are case-insensitive, so a field 'e' IS the type parameter
 	'' 'E', and the instantiation fails with a misleading
