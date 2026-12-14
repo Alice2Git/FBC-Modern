@@ -2560,6 +2560,10 @@ private sub handleOpt _
 			fbSetOption( FB_COMPOPT_NOBUILTINS, TRUE )
 		case "optabstract"
 			fbSetOption( FB_COMPOPT_OPTABSTRACT, TRUE )
+		case "inline"
+			fbSetOption( FB_COMPOPT_INLINE, FB_INLINE_ON )
+		case "no-inline"
+			fbSetOption( FB_COMPOPT_INLINE, FB_INLINE_OFF )
 		case else
 			hFatalInvalidOption( arg, is_source )
 		end select
@@ -4588,6 +4592,8 @@ private sub hPrintOptions( byval verbose as integer )
 	if( verbose ) then
 	print "  -z fbrt          Link with 'fbrt' instead of 'fb' runtime library"
 	print "  -z gosub-setjmp  Use setjmp/longjmp to implement GOSUB"
+	print "  -z inline        Inline small expression functions even with -g/-profile"
+	print "  -z no-inline     Never inline small expression functions"
 	print "  -z no-thiscall   Don't use '__thiscall' calling convention"
 	print "  -z no-fastcall   Don't use '__fastcall' calling convention"
 	print "  -z nobuiltins    Disable all non-required builtin procedure definitions"

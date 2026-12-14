@@ -1,0 +1,138 @@
+INLINE -- automatic inlining of small functions
+==============================================
+
+    type Vec3
+        x as double : y as double : z as double
+        declare const function LengthSq() as double
+    end type
+    const function Vec3.LengthSq() as double
+        return x * x + y * y + z * z
+    end function
+    function Dot( byref a as const Vec3, byref b as const Vec3 ) as double
+        return a.x * b.x + a.y * b.y + a.z * b.z
+    end function
+
+    acc += Dot( pts(i), outp(i) ) + pts(i).LengthSq()   ' no CALL emitted
+    acc += pts(i).x * outp(i).x + ...                    ' what is compiled
+
+No syntax, no keyword: a call to a small function defined earlier in the same
+module is replaced by the function's expression, with every parameter
+replaced by its argument. The out-of-line copy of the function is still
+emitted, so taking its address, calling it from another module or through a
+procedure pointer works as before.
+
+
+WHAT IS INLINED
+---------------
+
+A function whose whole body is one 'return <expression>' (or
+'function = <expression>'), where the expression uses only:
+
+  - its parameters: BYVAL integers, floats, booleans and pointers, BYREF of
+    any non-string type (THIS included, so getters on a UDT qualify),
+  - constants, field accesses, pointer dereferences, indexing of fixed-size
+    array fields,
+  - arithmetic, comparison and logic operators, casts, and the built-in math
+    functions (sqr, abs, sin, int, ...; on gas64 sin and int still call the C
+    library, exactly as the function body did),
+  - calls to functions that were themselves inlined (Length = sqr(LengthSq())
+    becomes one expression).
+
+and whose result is a scalar (integer, float, boolean, pointer) returned BYVAL.
+At most 64 expression nodes.
+
+Never inlined: SUBs, constructors, functions returning a UDT or a string,
+BYREF results, variadic, NAKED or throwable procedures, functions with local
+variables, statements other than the RETURN, or calls to other procedures;
+virtual calls and calls through a procedure pointer; calls whose result is
+ignored ('Dot(a, b)' as a statement); calls compiled before the function's
+body was seen (a body later in the module, or in another module).
+
+-exx adds null-pointer checks to every BYREF/THIS access, which disqualifies
+those bodies: under -exx most getters stay calls.
+
+
+SEMANTICS
+---------
+
+The result is identical to the call, on every backend:
+
+  - An argument with side effects (a call, an assignment) is evaluated
+    exactly once, into a temporary, in the order fbc evaluates arguments.
+    An argument used more than once in the body that is not trivially cheap
+    (more than 8 nodes) is also evaluated once into a temporary.
+  - BYVAL arguments keep the parameter's type: a 'long' passed to an 'ulong'
+    parameter still compares unsigned.
+  - Short-circuit operators and IIF keep evaluating the inlined code only on
+    the branch that runs.
+  - Integer constant arguments are folded into integer-only bodies
+    (AddI(2, 3) becomes 5). A body with '\', 'mod', '/', 'shl' or 'shr'
+    gets the constant through a temporary instead, so a constant division by
+    zero still happens at run time, as it would in the call. So does a body
+    that computes in floating point: folding there would round in double at
+    compile time (and use the C library's sin/cos), which can differ in the
+    last bit from what the function computes at run time.
+  - On x86 32-bit with the x87 FPU (the default without -fpu sse), the call
+    rounds a computed BYVAL float argument to its declared type when it is
+    pushed, and the result when it is stored in the function's result
+    variable; the x87 keeps 80 bits in between. Inlined, such an argument and
+    a computed float result go through a temporary in memory, so the result
+    is the same to the last bit.
+  - Procedures with a va_list (cva_list) parameter or result are never
+    inlined: cva_arg() advances its operand in place, and the inlined
+    expression could be the caller's own variable instead of a copy.
+
+
+CONTROL
+-------
+
+    (default)       on, except with -g (the debugger must be able to step
+                    into the call) and -profile (calls must be counted);
+                    with -gen gcc / -gen llvm only at -O 0 (see below)
+    -z inline       on, also with -g / -profile / gcc -O1+
+    -z no-inline    off
+
+
+BACKENDS
+--------
+
+The pass works on the AST, before the backend, so the same code is inlined for
+-gen gas64, -gen gas, -gen gcc and -gen llvm. It matters most for gas64 and
+gas, which have no optimizer of their own: every call there costs a prologue,
+an epilogue and a round trip through the stack for each argument.
+
+gcc and clang inline small functions themselves from -O 1 up, and do it
+better: fbc's C output for an inlined expression ('*(double*)((uint8*)&PTS +
+i*24 + 8)' instead of a pointer parameter) defeats part of gcc's alias
+analysis. Measured on the Geom3DKit loop below at -O 2, the AST pass made it
+slower (0.037 s -> 0.055 s, exactly like the same loop inlined by hand), so
+the pass is off for -gen gcc / -gen llvm at -O 1 and above, and on at -O 0.
+
+
+MEASUREMENTS
+------------
+
+Geom3DKit, 1,000,000 points x 20 repetitions, Windows x64 (seconds):
+
+                                        before        after
+    gas64   Dot + LengthSq + operators   0.39 - 0.42   0.34 - 0.38
+    gas     Dot + LengthSq + operators   0.67          0.63
+    gas64   4x4 TransformPoint           0.26          0.26   (not inlinable)
+    gcc -O2 (pass off)                   unchanged
+
+The same loop inlined BY HAND runs in 0.19 s on gas64, which is the ceiling
+for this kind of pass: the remaining gap to gcc -O 2 (0.04 s) is gas64
+keeping every value in memory, which inlining does not change. The rest of
+the hand-inlined gain comes from operators that return a UDT (Vec3 + Vec3),
+constructors and '+=', which this version does not inline yet.
+
+
+NOT (YET) INCLUDED
+------------------
+
+  - SUBs and constructors with straight-line bodies (field assignments), and
+    functions returning a UDT on the stack (operator +, operator *).
+  - Bodies with IF / local variables (Mat4.TransformPoint).
+  - Cross-module inlining: the body must be in the same module. The *Kit
+    libraries are single modules (the .bi includes the .bas), so this already
+    covers them.

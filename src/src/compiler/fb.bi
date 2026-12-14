@@ -125,6 +125,7 @@ enum FB_COMPOPT
 	FB_COMPOPT_RETURNINFLTS         '' boolean: -z retinflts, enable returning some structs in floating point registers
 	FB_COMPOPT_NOBUILTINS           '' boolean: -z nobuiltins, disable all non-required builtin procedure definitions
 	FB_COMPOPT_OPTABSTRACT          '' boolean: -z optabstract, only supports optimizing purely abstract types
+	FB_COMPOPT_INLINE               '' FB_INLINE_*: -z inline / -z noinline
 
 	FB_COMPOPTIONS
 end enum
@@ -284,6 +285,14 @@ enum FB_ASMSYNTAX
 	FB_ASMSYNTAX_ATT
 end enum
 
+'' AUTO: activ, cu excepția -g și -profile (pașii din debugger și numărarea apelurilor
+'' trebuie să vadă apelurile reale)
+enum FB_INLINE
+	FB_INLINE_AUTO = 0
+	FB_INLINE_OFF
+	FB_INLINE_ON
+end enum
+
 '' Compiler internal settings, same order as FB_COMPOPT_*
 type FBCMMLINEOPT
 	'' compiler output file type
@@ -344,6 +353,7 @@ type FBCMMLINEOPT
 	returninflts    as integer              '' enable returning some structs in floating point registers
 	nobuiltins      as integer              '' disable all non-required builtin procedure definitions
 	optabstract     as integer              '' only supports optimizing purely abstract types
+	inlining        as integer              '' FB_INLINE_*: inline de funcții mici la nivel de AST
 end type
 
 enum FB_PROFILE_OPT

@@ -1590,6 +1590,11 @@ extern ast_opTB( 0 to AST_OPCODES-1 ) as AST_OPINFO
 
 declare function astDumpOpToStr( byval op as AST_OP ) as string
 
+'' ast-inline.bas
+declare function astInlineIsEnabled( ) as integer
+declare sub astInlineCapture( byval procnode as ASTNODE ptr )
+declare function astInlineCalls( byval n as ASTNODE ptr ) as ASTNODE ptr
+
 declare sub astDumpTree _
 	( _
 		byval n as ASTNODE ptr, _

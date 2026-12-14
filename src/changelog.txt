@@ -1,6 +1,14 @@
 Version 1.20.0
 
 [added]
+- Inlining of small functions, without new syntax: a call to a function
+  whose body is a single 'return <expression>' over its parameters (getters,
+  Dot, LengthSq, comparisons; BYVAL scalars and BYREF parameters, THIS
+  included) defined earlier in the module is replaced by the expression.
+  Arguments with side effects are evaluated once, in the usual order. Done on
+  the AST, so it applies to every backend; on by default except with -g,
+  -profile and -gen gcc/llvm at -O1+ (where gcc's own inliner does better).
+  '-z inline' / '-z no-inline' override. See docs/inline/inline.txt.
 - SIMD: built-in vector types __m128 (4 x single), __m128d (2 x double) and
   __m128i (4 x long), with fields x/y/z/w. Each is an ordinary 16-byte UDT
   with natural alignment, so parameters, results, arrays and pointers work
