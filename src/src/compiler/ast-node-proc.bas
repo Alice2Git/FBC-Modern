@@ -273,6 +273,10 @@ private function astUpdate( byval n as ASTNODE ptr ) as ASTNODE ptr
 	'' Bitfield assignment/access updating
 	n = astUpdateBitfields( n )
 
+	'' Inline pentru funcțiile-expresie mici (înainte de optimizări, ca ele să
+	'' plieze DEREF(ADDROF(x)) și constantele din corpul inlinat)
+	n = astInlineCalls( n )
+
 	'' Tree optimizations
 	n = astOptimizeTree( n )
 
@@ -768,6 +772,9 @@ function astProcEnd( byval callrtexit as integer ) as integer
 	do_flush = FALSE
 	if( res and (errGetCount( ) = 0) ) then
 		symbSetIsParsed( sym )
+
+		'' corpul complet, înainte ca flush-ul să-l șteargă
+		astInlineCapture( n )
 
 		'' not into a recursion?
 		if( rec_cnt = 1 ) then

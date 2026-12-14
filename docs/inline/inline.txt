@@ -1,0 +1,201 @@
+INLINE -- automatic inlining of small functions
+==============================================
+
+    type Vec3
+        x as double : y as double : z as double
+        declare const function LengthSq() as double
+    end type
+    const function Vec3.LengthSq() as double
+        return x * x + y * y + z * z
+    end function
+    function Dot( byref a as const Vec3, byref b as const Vec3 ) as double
+        return a.x * b.x + a.y * b.y + a.z * b.z
+    end function
+
+    acc += Dot( pts(i), outp(i) ) + pts(i).LengthSq()   ' no CALL emitted
+    acc += pts(i).x * outp(i).x + ...                    ' what is compiled
+
+    sum += pts(i) * 0.5 + outp(i)                        ' operator *, operator +,
+                                                         ' Vec3(...) and += inlined
+
+No syntax, no keyword: a call to a small procedure defined earlier in the same
+module is replaced by the procedure's body, with every parameter replaced by
+its argument. The out-of-line copy of the function is still
+emitted, so taking its address, calling it from another module or through a
+procedure pointer works as before.
+
+
+WHAT IS INLINED
+---------------
+
+A function whose whole body is one 'return <expression>' (or
+'function = <expression>'), where the expression uses only:
+
+  - its parameters: BYVAL integers, floats, booleans and pointers, BYREF of
+    any non-string type (THIS included, so getters on a UDT qualify),
+  - constants, field accesses, pointer dereferences, indexing of fixed-size
+    array fields,
+  - arithmetic, comparison and logic operators, casts, and the built-in math
+    functions (sqr, abs, sin, int, ...; on gas64 sin and int still call the C
+    library, exactly as the function body did),
+  - calls to functions that were themselves inlined (Length = sqr(LengthSq())
+    becomes one expression).
+
+and whose result is a scalar (integer, float, boolean, pointer) returned BYVAL.
+At most 64 expression nodes.
+
+Also inlined: SUBs and methods ('+=', setters), constructors, and functions
+returning a UDT through the hidden result pointer ('operator +' returning a
+Vec3 of doubles), when the body is a straight list of statements:
+
+  - assignments to fields reached through BYREF parameters / THIS / the
+    result, with right-hand sides built from the expressions above,
+  - the field clears fbc puts at the start of a constructor,
+  - calls to procedures that were themselves inlined ('return Vec3(...)' in
+    'operator +' is the constructor's body by then).
+
+At most 192 nodes. The call is replaced by the statements; for a UDT result
+they write straight into the call's temporary result, as the call would.
+A body that assigns to one of its own BYVAL parameters ('x += 1' on a BYVAL x)
+stays a call. With -gen gcc a UDT result is returned by value in C, not
+through the hidden pointer, so 'operator +' on a Vec3 stays a call there;
+constructors, setters and '+=' are inlined on every backend.
+
+Never inlined: functions returning a string or a UDT in registers, BYREF
+results, destructors, types with a destructor as result, variadic, NAKED or
+throwable procedures, bodies with local variables, IF / loops / labels, EXIT
+in the middle, calls to procedures that stay calls, or global/static
+variables; virtual calls and calls through a procedure pointer; calls of an
+expression function whose result is ignored ('Dot(a, b)' as a statement);
+calls compiled before the procedure's body was seen (a body later in the
+module, or in another module).
+
+-exx adds null-pointer checks to every BYREF/THIS access, which disqualifies
+those bodies: under -exx most getters stay calls.
+
+
+SEMANTICS
+---------
+
+The result is identical to the call, on every backend:
+
+  - An argument with side effects (a call, an assignment) is evaluated
+    exactly once, into a temporary, and every argument is read at the moment
+    the backend reads it in the call, which differs between backends:
+      -gen gas     strictly in push order (last parameter first), each
+                   argument completely at its turn;
+      -gen gas64   in push order too, except that a plain memory operand is
+                   read only at the call: a variable or a field of one
+                   completely, an array element or '*p' only its value (the
+                   address is computed at its turn); a computed argument
+                   (conversion, arithmetic) is evaluated at its turn;
+      -gen gcc     the arguments with side effects first, then the others.
+    So with 'counter' changed by Bump(), 'F(Bump(), counter)' reads counter
+    before Bump() on gas, after it on gas64 and gcc, and on gas64 before it
+    again when F takes a double (the conversion is computed at its turn).
+    The inlined code reproduces each case; tests/optimizations/inline_stmts.bas
+    checks it against the same call made through a procedure pointer.
+  - In a statement body (SUB, constructor, UDT result) every argument is
+    first evaluated into a temporary, as the call does before running the
+    body; the argument expression is put back in place of the temporary only
+    when no write of the body in between can change it. The check works on
+    variables: a write through THIS of a fresh result temporary cannot change
+    'pts(i).x', a write through an arbitrary pointer can. So 'q = q + q',
+    'v.SetXY(v.y, v.x)' or 'Add(n, n)' give the call's result.
+    An argument used more than once in the body that is not trivially cheap
+    (more than 8 nodes) is also evaluated once into a temporary.
+  - BYVAL arguments keep the parameter's type: a 'long' passed to an 'ulong'
+    parameter still compares unsigned.
+  - Short-circuit operators and IIF keep evaluating the inlined code only on
+    the branch that runs.
+  - Integer constant arguments are folded into integer-only bodies
+    (AddI(2, 3) becomes 5). A body with '\', 'mod', '/', 'shl' or 'shr'
+    gets the constant through a temporary instead, so a constant division by
+    zero still happens at run time, as it would in the call. So does a body
+    that computes in floating point: folding there would round in double at
+    compile time (and use the C library's sin/cos), which can differ in the
+    last bit from what the function computes at run time.
+  - On x86 32-bit with the x87 FPU (the default without -fpu sse), the call
+    rounds a computed BYVAL float argument to its declared type when it is
+    pushed, and the result when it is stored in the function's result
+    variable; the x87 keeps 80 bits in between. Inlined, such an argument and
+    a computed float result go through a temporary in memory, so the result
+    is the same to the last bit; in a statement body such a value is put
+    back only as the whole right-hand side of an assignment of its own type.
+  - Procedures with a va_list (cva_list) parameter or result are never
+    inlined: cva_arg() advances its operand in place, and the inlined
+    expression could be the caller's own variable instead of a copy.
+
+
+CONTROL
+-------
+
+    (default)       on, except with -g (the debugger must be able to step
+                    into the call) and -profile (calls must be counted);
+                    with -gen gcc / -gen llvm only at -O 0 (see below)
+    -z inline       on, also with -g / -profile / gcc -O1+
+    -z no-inline    off
+
+
+BACKENDS
+--------
+
+The pass works on the AST, before the backend, so the same code is inlined for
+-gen gas64, -gen gas, -gen gcc and -gen llvm. It matters most for gas64 and
+gas, which have no optimizer of their own: every call there costs a prologue,
+an epilogue and a round trip through the stack for each argument.
+
+gcc and clang inline small functions themselves from -O 1 up, and do it
+better: fbc's C output for an inlined expression ('*(double*)((uint8*)&PTS +
+i*24 + 8)' instead of a pointer parameter) defeats part of gcc's alias
+analysis. Measured on the Geom3DKit loop below at -O 2, the AST pass made it
+slower (0.037 s -> 0.055 s, exactly like the same loop inlined by hand), so
+the pass is off for -gen gcc / -gen llvm at -O 1 and above, and on at -O 0.
+
+
+MEASUREMENTS
+------------
+
+Geom3DKit, 1,000,000 points x 20 repetitions, Windows x64, best of 5 runs
+(seconds; the checksums are identical with and without the pass):
+
+    loop 1:  outp(i) = m.TransformPoint(pts(i))
+    loop 2:  sum += pts(i) * 0.5 + outp(i)
+             acc += Dot(pts(i), outp(i)) + pts(i).LengthSq()
+
+                       loop 1                loop 2
+                    before   after        before   after
+    gas64            0.30    0.28          0.44    0.19
+    gas (x87)        0.35    0.37          0.65    0.43
+    gcc -O0 32-bit   0.36    0.24          0.96    0.74
+    gcc -O0 64-bit   0.24    0.18          0.37    0.59  (*)
+    gcc -O2 (off)    0.12    0.12          0.027   0.027
+
+Loop 2 on gas64 now runs as fast as the same loop inlined by hand (0.19 s):
+'+=', 'operator *', 'operator +' and the Vec3 constructor all disappear and
+the arithmetic is done straight on memory. The remaining gap to gcc -O 2 is
+gas64 keeping every value in memory, which inlining does not change.
+TransformPoint is not inlinable yet (IF, locals); the change in loop 1 is
+the inlined calls inside it and timing noise.
+
+(*) gcc -O0 64-bit, loop 2: measured alone, the 'sum' statement gets faster
+with the pass (0.26 -> 0.19 s) and the 'acc' one stays the same (0.10 ->
+0.11 s); only the two together get slower. The
+generated code has no extra work (the C is the expected field arithmetic), so
+this is the CPU's handling of two memory-carried dependency chains in
+unoptimized code. -O0 is the debugging configuration; with -O 1 and above the
+pass is off for gcc anyway.
+
+Size: the gas64 benchmark executable grows from 102400 to 111104 bytes.
+
+
+NOT (YET) INCLUDED
+------------------
+
+  - Bodies with IF / local variables (Mat4.TransformPoint).
+  - The copy of an inlined UDT result into its destination: 'q = p + p'
+    still computes into the call's temporary and copies it into q, as the
+    call did; writing straight into q needs the same alias check as above.
+  - Cross-module inlining: the body must be in the same module. The *Kit
+    libraries are single modules (the .bi includes the .bas), so this already
+    covers them.

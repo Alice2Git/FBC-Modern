@@ -609,6 +609,7 @@ sub fbGlobalInit()
 	env.clopt.returninflts  = FALSE
 	env.clopt.nobuiltins    = FALSE
 	env.clopt.optabstract   = FALSE
+	env.clopt.inlining      = FB_INLINE_AUTO
 
 	env.restart_request     = FB_RESTART_NONE
 	env.restart_action      = FB_RESTART_NONE
@@ -752,6 +753,8 @@ sub fbSetOption( byval opt as integer, byval value as integer )
 		env.clopt.nobuiltins = value
 	case FB_COMPOPT_OPTABSTRACT
 		env.clopt.optabstract = value
+	case FB_COMPOPT_INLINE
+		env.clopt.inlining = value
 	end select
 end sub
 
@@ -858,6 +861,8 @@ function fbGetOption( byval opt as integer ) as integer
 		function = env.clopt.nobuiltins
 	case FB_COMPOPT_OPTABSTRACT
 		function = env.clopt.optabstract
+	case FB_COMPOPT_INLINE
+		function = env.clopt.inlining
 
 	case else
 		function = 0
