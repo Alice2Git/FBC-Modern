@@ -646,6 +646,9 @@ type FB_PROCEXT
 	gosub           as FB_PROCGSB
 	base_initree    as ASTNODE_ ptr             '' base() ctorcall/initializer given in constructor bodies
 	inlinetpl       as ASTNODE_ ptr             '' șablonul de inline (ast-inline.bas), NULL dacă nu e inlinabilă
+	inlinestmt      as ASTNODE_ ptr             '' șablonul cu instrucțiuni (SUB-uri, ctor-i, rezultat UDT pe stivă)
+	inlineres       as FBSYMBOL_ ptr            '' substitutul parametrului rezultat ascuns din inlinestmt
+	inlinetmps      as FBSYMBOL_ ptr ptr        '' substituții temporarelor din inlinestmt, terminat cu NULL
 
 	'' virtual methods:
 	''    vtable array index, location of the procptr in the vtbl

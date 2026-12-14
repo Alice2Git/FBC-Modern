@@ -9,6 +9,13 @@ Version 1.20.0
   the AST, so it applies to every backend; on by default except with -g,
   -profile and -gen gcc/llvm at -O1+ (where gcc's own inliner does better).
   '-z inline' / '-z no-inline' override. See docs/inline/inline.txt.
+- Inlining of SUBs, constructors and functions returning a UDT on the stack
+  (operator += / + / * on a vector type) whose body is a straight list of
+  field assignments: the call becomes the statements, the arguments go back
+  into them where a simple alias check allows, and constructor field clears
+  overwritten right away are dropped. Inlined arguments (both kinds) are read
+  exactly when the backend's own call reads them: push order on gas, push
+  order with late memory operands on gas64, side effects first on gcc.
 - SIMD: built-in vector types __m128 (4 x single), __m128d (2 x double) and
   __m128i (4 x long), with fields x/y/z/w. Each is an ordinary 16-byte UDT
   with natural alignment, so parameters, results, arrays and pointers work
