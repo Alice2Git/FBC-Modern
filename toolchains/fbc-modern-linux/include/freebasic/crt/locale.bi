@@ -19,9 +19,17 @@
 #ifndef _LOCALE_H
 #define _LOCALE_H 1
 
+'   These are the possibilities for the first argument to setlocale.
+'   The values depend on the C runtime: the Windows CRT has its own.
+
+#if defined(__FB_WIN32__)
+
+#include once "crt/win32/locale.bi"
+
+#else
+
 #include once "crt/bits/locale.bi"
 
-'   These are the possibilities for the first argument to setlocale.
 '   The code assumes that the lowest LC_* symbol has the value zero.
 
 #define LC_CTYPE          __LC_CTYPE
@@ -37,6 +45,8 @@
 #define LC_TELEPHONE      __LC_TELEPHONE
 #define LC_MEASUREMENT    __LC_MEASUREMENT
 #define LC_IDENTIFICATION __LC_IDENTIFICATION
+
+#endif
 
 '/* Structure giving information about numeric and monetary notation.  */
 type lconv
@@ -80,6 +90,9 @@ type lconv
   '   4 The sign string immediately follows the currency_symbol.  */
   p_sign_posn as ubyte
   n_sign_posn as ubyte
+#ifndef __FB_WIN32__
+  '/* The Windows CRT's lconv ends here: the int_* fields below are C99
+  '   additions it does not have.  */
   '/* 1 if int_curr_symbol precedes a positive value, 0 if succeeds.  */
   int_p_cs_precedes as ubyte
   '/* 1 iff a space separates int_curr_symbol from a positive value.  */
@@ -96,6 +109,7 @@ type lconv
   '   4 The sign string immediately follows the int_curr_symbol.  */
   int_p_sign_posn as ubyte
   int_n_sign_posn as ubyte
+#endif
 end type
 
 extern "C"

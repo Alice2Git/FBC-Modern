@@ -1,3 +1,15 @@
+Version 1.20.1
+
+[fixed]
+- crt/locale.bi: on Windows the LC_* categories had the glibc values, so
+  setlocale(LC_CTYPE, ...) changed LC_ALL and LC_NUMERIC meant LC_COLLATE.
+  The Windows values (LC_ALL 0, LC_COLLATE 1, LC_CTYPE 2, LC_MONETARY 3,
+  LC_NUMERIC 4, LC_TIME 5, plus LC_MIN / LC_MAX) are now in
+  crt/win32/locale.bi; the glibc-only categories (LC_MESSAGES, LC_PAPER, ...)
+  are not defined there.  struct lconv no longer has the six int_* fields on
+  Windows, which the Windows CRT's lconv does not have.  Other targets are
+  unchanged.  Test: tests/crt/locale.bas.
+
 Version 1.20.0
 
 [added]
