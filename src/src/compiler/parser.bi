@@ -1385,13 +1385,40 @@ declare function genHasExplicitTypeArgs( ) as integer
 '' The same, asked before the name is consumed.
 declare function genHasExplicitTypeArgsAfterId( ) as integer
 
+'' A generic procedure and ordinary ones may share a name.  Given either, find
+'' the other one: declared under the same name in the same namespace, NULL if
+'' there is none.
+declare function genGetGenericOfProc( byval proc as FBSYMBOL ptr ) as FBSYMBOL ptr
+declare function genGetProcOfGeneric( byval gensym as FBSYMBOL ptr ) as FBSYMBOL ptr
+
+'' With the name still the current token: which of the two does this use of it
+'' mean?  The generic if '( of ... )' follows, the ordinary procedure -- whose
+'' calls consider the generic as well -- otherwise.  Any other symbol is returned
+'' as it is.
+declare function genSelectProcOrGeneric( byval sym as FBSYMBOL ptr ) as FBSYMBOL ptr
+
+'' The instantiation of gensym that a call with these arguments goes to, or NULL
+'' if it goes to the ordinary overloads instead (see genGetGenericOfProc( )).
+'' Reports nothing in the second case.
+declare function genFindInferredProc _
+	( _
+		byval gensym as FBSYMBOL ptr, _
+		byval ovl_head_proc as FBSYMBOL ptr, _
+		byval args as integer, _
+		byval arg_head as FB_CALL_ARG ptr _
+	) as FBSYMBOL ptr
+
+'' owebody = FALSE declares the instantiation without asking for its body yet;
+'' genQueueProcBodies( ), or instantiating it again, does that.
 declare function genInstantiateProc _
 	( _
 		byval gensym as FBSYMBOL ptr, _
 		argdtype() as integer, _
 		argsubtype() as FBSYMBOL ptr, _
-		byval argcount as integer _
+		byval argcount as integer, _
+		byval owebody as integer = TRUE _
 	) as FBSYMBOL ptr
+declare function genGetParamCount( byval gensym as FBSYMBOL ptr ) as integer
 declare function cGenericProcDecl( byval tk as integer ) as integer
 declare function genGetProcBodies( byval gensym as FBSYMBOL ptr ) as FB_GENPROC ptr
 declare sub genQueueProcBodies _

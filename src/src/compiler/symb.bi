@@ -1168,6 +1168,19 @@ declare function symbFindClosestOvlProc _
 		byval options as FB_SYMBFINDOPT = FB_SYMBFINDOPT_NONE _
 	) as FBSYMBOL ptr
 
+declare function symbHasExactOvlProc _
+	( _
+		byval ovl_head_proc as FBSYMBOL ptr, _
+		byval args as integer, _
+		byval arg_head as FB_CALL_ARG ptr, _
+		byval rival as FBSYMBOL ptr = NULL _
+	) as integer
+
+declare function symbCanOverloadProc _
+	( _
+		byval proc as FBSYMBOL ptr _
+	) as integer
+
 declare function symbFindBopOvlProc _
 	( _
 		byval op as AST_OP, _

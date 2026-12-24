@@ -1,0 +1,14 @@
+=== vararg and AS ANY cannot be overloaded, so cannot share a name, in either order ===
+	error 4: Duplicated definition, va1
+	error 4: Duplicated definition
+	error 4: Duplicated definition, any1
+	error 4: Duplicated definition
+=== ANY PTR is an ordinary type: no error ===
+=== neither fits: the messages are those of the overloads, no matching / ambiguous ===
+	error 99: No matching overloaded function, J()
+	error 99: No matching overloaded function, J()
+	error 98: Ambiguous call to overloaded function, J()
+=== a call without ( of ) cannot infer the type, no overload takes it ===
+	error 99: No matching overloaded function, R()
+=== an array is not taken by a generic without an array parameter ===
+	error 99: No matching overloaded function, AR()

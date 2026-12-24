@@ -278,6 +278,8 @@ private function hFindId _
 	do
 		dim as FBSYMBOL ptr sym = chain_->sym
 		do
+			sym = genSelectProcOrGeneric( sym )
+
 			select case as const symbGetClass( sym )
 			case FB_SYMBCLASS_CONST
 				return cConstant( sym )

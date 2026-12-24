@@ -880,11 +880,22 @@ function cGenericProcDeclNew( byval tk as integer ) as integer
 
 	lexEatToken( @id, LEXCHECK_NOPERIOD or LEXCHECK_POST_SUFFIX )
 
-	'' the source-case name is kept as the alias, exactly as for a generic type
-	sym = symbNewSymbol( FB_SYMBOPT_DOHASH, NULL, NULL, NULL, _
-	                     FB_SYMBCLASS_GENERIC, @id, @id, _
-	                     FB_DATATYPE_VOID, NULL, _
-	                     FB_SYMBATTRIB_NONE, FB_PROCATTRIB_NONE )
+	'' An ordinary procedure with the same name takes part in the same overload
+	'' resolution (see genGetGenericOfProc( )), so it must be one that can be
+	'' overloaded: no vararg and no AS ANY parameter.
+	dim as FBSYMBOL ptr proc = symbFindByClass( _
+		symbLookupAt( symbGetCurrentNamespc( ), @id, FALSE, FALSE ), _
+		FB_SYMBCLASS_PROC )
+
+	sym = NULL
+	if( (proc = NULL) orelse symbCanOverloadProc( proc ) ) then
+		'' the source-case name is kept as the alias, exactly as for a
+		'' generic type
+		sym = symbNewSymbol( FB_SYMBOPT_DOHASH, NULL, NULL, NULL, _
+		                     FB_SYMBCLASS_GENERIC, @id, @id, _
+		                     FB_DATATYPE_VOID, NULL, _
+		                     FB_SYMBATTRIB_NONE, FB_PROCATTRIB_NONE )
+	end if
 
 	if( sym = NULL ) then
 		errReportEx( FB_ERRMSG_DUPDEFINITION, @id )

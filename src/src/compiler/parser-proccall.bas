@@ -706,6 +706,8 @@ private function hAssignOrCall _
 
 		dim as FBSYMBOL ptr sym = chain_->sym
 		do
+			sym = genSelectProcOrGeneric( sym )
+
 			select case as const symbGetClass( sym )
 			'' proc?
 			case FB_SYMBCLASS_PROC

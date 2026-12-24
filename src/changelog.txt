@@ -1,3 +1,20 @@
+Version 1.20.2
+
+[fixed]
+- A generic procedure and ordinary procedures with the same name are now
+  resolved together, whatever the declaration order. Only the one declared last
+  was looked at: a generic declared after the overloads took every call, even
+  one an overload matched exactly, without a message; declared before them, a
+  call only the generic could take was error 99. Without '( of ... )' the order
+  is now: an overload that takes the arguments without a conversion (one the
+  generic would need too does not count), then the generic, then the overloads
+  with conversions. '( of ... )' always means the generic. A procedure with a
+  vararg or an AS ANY parameter, which cannot be overloaded, cannot share its
+  name with a generic either: error 4, in both orders. See "Overloads and
+  generics with the same name" in docs/generics/generics.txt.
+  Tests: tests/generics/overload-same-name.bas,
+  tests/errors/generic-overload-errors.bas.
+
 Version 1.20.1
 
 [fixed]
