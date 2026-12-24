@@ -1,3 +1,14 @@
+Version 1.20.3
+
+[fixed]
+- gas64: a store at an offset from a computed address could go to the wrong
+  place. The peephole that merges 'lea r10, 0[r11]' into the following
+  'mov DWORD PTR 8[r10], x' joined the two displacements as text, so 8 and
+  0[r11] became 80[r11]: the field was not written and other data was
+  overwritten. Mostly seen with an inlined constructor of a nested field (an
+  FB.Optional( of T ) whose T has a constructor), which is why '-z no-inline'
+  hid it. Test: tests/optimizations/gas64_lea_disp.bas.
+
 Version 1.20.1
 
 [fixed]
