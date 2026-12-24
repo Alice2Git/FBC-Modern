@@ -738,6 +738,9 @@ function rtlPrint _
 			'' Convert pointer to uinteger
 			if( typeIsPtr( astGetFullType( expr ) ) ) then
 				expr = astNewCONV( FB_DATATYPE_UINT, NULL, expr )
+				if( expr = NULL ) then
+					exit function
+				end if
 			end if
 		end select
 
@@ -961,6 +964,9 @@ function rtlWrite _
 			'' Convert pointer to uinteger
 			if( typeIsPtr( astGetFullType( expr ) ) ) then
 				expr = astNewCONV( FB_DATATYPE_UINT, NULL, expr )
+				if( expr = NULL ) then
+					exit function
+				end if
 			end if
 		end select
 

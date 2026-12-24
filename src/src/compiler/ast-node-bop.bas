@@ -815,6 +815,12 @@ function astNewBOP _
 
 	function = NULL
 
+	'' 'arr()' nu e o valoare.  NIDXARRAY are tipul elementului, deci trecea de
+	'' toate verificările de tip de mai jos, iar compilatorul cădea la emitere.
+	if( astIsNIDXARRAY( l ) or astIsNIDXARRAY( r ) ) then
+		exit function
+	end if
+
 	'' tipurile SIMD built-in (__m128 & co.) au operatorii lor
 	n = astNewSimdBOP( op, l, r )
 	if( n ) then
@@ -1738,10 +1744,17 @@ function astNewSelfBOP _
 
 	function = NULL
 
+	'' 'arr() += 1'
+	if( astIsNIDXARRAY( l ) ) then
+		exit function
+	end if
+
 	'' tipurile SIMD built-in: operația direct pe l, fără copie
-	t = astNewSimdSelfBOP( op, l, r )
-	if( t ) then
-		return t
+	if( astIsNIDXARRAY( r ) = FALSE ) then
+		t = astNewSimdSelfBOP( op, l, r )
+		if( t ) then
+			return t
+		end if
 	end if
 
 	'' check op overloading
@@ -1752,6 +1765,11 @@ function astNewSelfBOP _
 	end if
 	if( err_num <> FB_ERRMSG_OK ) then
 		return NULL
+	end if
+
+	'' 'l += arr()' merge numai cu un operator += care ia un tablou
+	if( astIsNIDXARRAY( r ) ) then
+		exit function
 	end if
 
 	'' Build the self-BOP

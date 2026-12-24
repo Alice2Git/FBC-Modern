@@ -56,7 +56,7 @@ sub cSelConstStmtBegin()
 		expr = astNewCONSTi( 0 )
 	end if
 
-	if( astGetDataClass( expr ) <> FB_DATACLASS_INTEGER ) then
+	if( (astGetDataClass( expr ) <> FB_DATACLASS_INTEGER) or astIsNIDXARRAY( expr ) ) then
 		astDelTree( expr )
 		expr = NULL
 

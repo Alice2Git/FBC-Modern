@@ -94,8 +94,8 @@ sub cSelectStmtBegin( )
 
 	astTryOvlStringCONV( expr )
 
-	'' can't be an UDT
-	if( astGetDataType( expr ) = FB_DATATYPE_STRUCT ) then
+	'' can't be an UDT, nor an array
+	if( (astGetDataType( expr ) = FB_DATATYPE_STRUCT) or astIsNIDXARRAY( expr ) ) then
 		errReport( FB_ERRMSG_INVALIDDATATYPES )
 		astDelTree( expr )
 		'' error recovery: fake an expr

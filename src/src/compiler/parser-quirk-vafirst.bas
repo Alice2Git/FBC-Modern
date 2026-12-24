@@ -59,6 +59,12 @@ private function hCheckForValistCompatibleType _
 		return FALSE
 	end if
 
+	'' 'arr()' nu e un cva_list, nici dacă elementele lui sunt
+	if( astIsNIDXARRAY( expr ) ) then
+		errReport( FB_ERRMSG_INVALIDDATATYPES )
+		return FALSE
+	end if
+
 	'' const?
 	if( astIsConstant( expr ) and (allow_const = FALSE) ) then
 		errReport( FB_ERRMSG_CONSTANTCANTBECHANGED )
