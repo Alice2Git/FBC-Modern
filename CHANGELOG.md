@@ -24,7 +24,8 @@ Reparat
 - Teste: `src/tests/generics/local-type-arg.bas`, `src/tests/generics/typeof-generic-proc.bas`,
   `src/tests/errors/array-arg-errors.bas`, `src/tests/errors/generic-proc-as-type.bas`,
   `src/tests/errors/generic-local-type-errors.bas`.
-- Compilatoarele din `toolchains/` nu au fost reconstruite, deci nu au încă reparațiile.
+- `fbc64.exe` și `fbc32.exe` din `toolchains/fbc-modern-windows` sunt reconstruite la 1.20.4 și au toate
+  reparațiile din 1.20.2, 1.20.3 și 1.20.4. Compilatorul Linux nu e reconstruit.
 
 ## 1.20.3 — 2026-12-24
 
@@ -35,7 +36,6 @@ Reparat
   (segfault sau valori greșite). Se vedea mai ales la un constructor inlinat pentru un câmp imbricat,
   de exemplu `FB.Optional( of T )` cu un `T` care are constructor, de aceea `-z no-inline` îl ascundea.
 - Test: `src/tests/optimizations/gas64_lea_disp.bas`.
-- Compilatoarele din `toolchains/` nu au fost reconstruite, deci nu au încă reparația.
 
 ## 1.20.2 — 2026-12-24
 
@@ -57,7 +57,6 @@ Reparat
   `INTEGER`.
 - Teste: `src/tests/generics/overload-same-name.bas`, `src/tests/errors/generic-overload-errors.bas`.
   Detalii în `docs/generics/generics.txt`.
-- Compilatoarele din `toolchains/` nu au fost reconstruite, deci nu au încă reparația.
 
 ## 1.20.1 — 2026-12-22
 
