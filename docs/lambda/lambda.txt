@@ -164,6 +164,27 @@ FreeBASIC's own scoping decides, and a colliding local is a duplicate-definition
 error the author can see.
 
 
+THE PROCEDURE'S OWN TYPES
+-------------------------
+
+A TYPE, ENUM or type alias declared in the enclosing procedure is visible in the
+signature and in the body, with no capture -- a type has no value to copy:
+
+    sub Test( )
+        type L
+            a as long
+        end type
+        dim f as function( byref x as L ) as long = _
+            function( byref x as L ) as long : return x.a : end function
+    end sub
+
+The body is compiled after 'end sub', when those names are gone from the hash
+tables. So the lambda records the types visible where it is written
+(symbNewSiteTypes), and each replay puts them back for its own duration
+(symbSetSiteTypes). A generic instantiated from inside the body does not see
+them. A type declared in the body may reuse one of the names, and hides it.
+
+
 DIAGNOSTICS
 -----------
 
@@ -217,3 +238,8 @@ position including zero-argument and nested calls, the empty capture list, a
 capturing AND a non-capturing lambda through the same generic parameter,
 FB.ForEach, capturing a UDT both ways, and destructor balance showing that byval
 copies once and byref copies not at all.
+
+src/tests/generics/lambda-local-type.bas -- types declared in the enclosing
+procedure: signature and body, generic arguments, ENUM constants, aliases,
+sibling SCOPEs, a global type with the same name, nested and capturing lambdas,
+methods, namespaces, generic bodies and a module-level SCOPE.

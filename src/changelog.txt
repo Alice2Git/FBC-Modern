@@ -1,3 +1,19 @@
+Version 1.20.7
+
+[fixed]
+- A lambda can use a TYPE, an ENUM or a type alias declared in the procedure it
+  is written in, in its signature and in its body: 'function( byref x as L ) as
+  long'. Also as an argument of a generic, with captures, inside another
+  lambda, in a method and in a module-level SCOPE. The body is compiled at
+  module level, after the procedure has ended, when the local name was gone:
+  error 59 at the parameter, then error 14 in the body. The body now sees
+  exactly the local types visible where the lambda is written, and the
+  constants of a non-EXPLICIT ENUM. A type declared in the body can still have
+  the name of one of the procedure's, and hides it. Local variables are still
+  visible through the capture list only.
+  Tests: tests/generics/lambda-local-type.bas,
+  tests/errors/lambda-local-type-errors.bas.
+
 Version 1.20.4
 
 [fixed]

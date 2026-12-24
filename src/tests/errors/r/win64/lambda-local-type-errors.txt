@@ -1,0 +1,11 @@
+=== camp lipsa, pe a doua linie a corpului ===
+	error 18: Element not defined, lipsa
+=== tipul altei proceduri si un tip declarat dupa lambda ===
+	error 14: Expected identifier, found 'L'
+	error 14: Expected identifier, found 'Tarziu'
+=== tipul unui SCOPE inchis ===
+	error 14: Expected identifier, found 'S'
+=== variabila locala ramane necapturata ===
+	error 42: Variable not declared, q
+lambda-local-type-errors.bas(N) warning 13(1): Function result was not explicitly set
+=== gata ===

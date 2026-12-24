@@ -177,7 +177,8 @@ sub genEnterGlobalScope _
 		byref gs as FB_GENSCOPE, _
 		byval gensym as FBSYMBOL ptr, _
 		byval hidelocals as integer, _
-		byval declns as FBSYMBOL ptr _
+		byval declns as FBSYMBOL ptr, _
+		byval sitetypes as FB_SITETYPES ptr _
 	)
 
 	dim as FBSYMBOL ptr glob = @symbGetGlobalNamespc( )
@@ -190,6 +191,7 @@ sub genEnterGlobalScope _
 		else
 			gs.declns = symbGetNamespace( gensym )
 		end if
+		sitetypes = gensym->gen.sitetypes
 	end if
 
 	gs.scope     = parser.scope
@@ -232,9 +234,16 @@ sub genEnterGlobalScope _
 	'' after the switch: the body is now parsed in the global namespace, and
 	'' this is what lets it still see the namespace it was declared in
 	hDeclNsSearch( gs.declns, TRUE )
+
+	'' Tipurile locale văzute de lambda-ul reluat aici și doar ele: un generic
+	'' instanțiat din corpul unui lambda nu le vede pe ale acestuia, altfel un tip
+	'' local ar lua locul unuia global cu același nume.
+	gs.sitetypes = symbSetSiteTypes( sitetypes, FALSE )
 end sub
 
 sub genLeaveGlobalScope( byref gs as FB_GENSCOPE )
+	symbSetSiteTypes( gs.sitetypes, TRUE )
+
 	hDeclNsSearch( gs.declns, FALSE )
 
 	if( gs.hidelocals ) then

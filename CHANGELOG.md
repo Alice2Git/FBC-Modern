@@ -5,6 +5,21 @@ Versiunea FBC-Modern e în `src/src/compiler/fb.bi` (`FB_VER_MAJOR` / `FB_VER_MI
 Lista completă, în engleză, e în `src/changelog.txt`. Compilatoarele gata făcute din `toolchains/`
 arată versiunea cu care au fost reconstruite ultima dată.
 
+## 1.20.7 — 2026-12-24
+
+Reparat
+- Un lambda poate folosi un TYPE, un ENUM sau un alias de tip declarat în procedura în care e scris, în
+  semnătură și în corp: `function( byref x as L ) as long`. Merge și ca argument pentru un generic,
+  cu capturi, în alt lambda, într-o metodă sau într-un SCOPE de la nivel de modul. Corpul se
+  compilează la nivel de modul, după sfârșitul procedurii, când numele local nu mai exista: error 59
+  la parametru, apoi error 14 în corp. Acum corpul vede exact tipurile locale vizibile în locul în
+  care e scris lambda-ul, inclusiv constantele unui ENUM fără prefix.
+- Un tip declarat în corpul lambda-ului poate avea în continuare numele unuia din procedură; îl
+  ascunde în corp.
+- Variabilele locale se văd tot numai prin lista de capturi.
+- Teste: `src/tests/generics/lambda-local-type.bas`, `src/tests/errors/lambda-local-type-errors.bas`.
+- Compilatoarele din `toolchains/` nu au fost reconstruite.
+
 ## 1.20.4 — 2026-12-24
 
 Reparat

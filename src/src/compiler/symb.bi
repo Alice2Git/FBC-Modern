@@ -167,6 +167,7 @@ enum FB_SYMBSTATS
 	'' reuse - take care
 	FB_SYMBSTATS_PROCEMITTED  = FB_SYMBSTATS_UNIONFIELD  '' procs only
 	FB_SYMBSTATS_EXCLPARENT   = FB_SYMBSTATS_DONTINIT    '' procs only
+	FB_SYMBSTATS_SITETYPE     = FB_SYMBSTATS_DONTINIT    '' TYPEDEFs only: numele unui tip local văzut de un lambda (FB_SITETYPES)
 
 	FB_SYMBSTATS_ARGV = FB_SYMBSTATS_CANBECLONED  '' params/paramvars only: is it main()'s argv? (helping the C backend to emit a clang-compatible main() signature)
 end enum
@@ -843,6 +844,23 @@ type FB_GENTOK
 	next            as FB_GENTOK ptr
 end type
 
+'' Tipurile locale vizibile în locul în care e scris un lambda.
+''
+'' Corpul lui se compilează la nivel de modul, după sfârșitul procedurii, când
+'' numele ei locale nu mai sunt în hash.  Lista ține câte un TYPEDEF global pentru
+'' fiecare, de la scope-ul exterior spre interior, plus ENUM-urile ale căror
+'' constante se văd fără prefix.  Vezi symbNewSiteTypes( ), symbSetSiteTypes( ).
+type FB_SITETYPE
+	sym             as FBSYMBOL_ ptr            '' TYPEDEF-ul, sau ENUM-ul importat
+	prev            as FB_SITETYPE ptr
+	next            as FB_SITETYPE ptr
+end type
+
+type FB_SITETYPES
+	head            as FB_SITETYPE ptr
+	tail            as FB_SITETYPE ptr
+end type
+
 '' A generic TYPE/UNION or procedure.  This is a template, not a type: it has
 '' no size, no fields and no layout, and referring to it without a type
 '' argument list is an error.  The body is retained as a captured token chain
@@ -862,6 +880,10 @@ type FBS_GENERIC
 	'' declared in the global namespace, but its body was written wherever the
 	'' lambda was.  NULL = the declaring namespace (see genEnterGlobalScope).
 	lexns           as FBSYMBOL_ ptr
+
+	'' La fel, tipurile locale din procedura în care e scris lambda-ul (vezi
+	'' FB_SITETYPES).  NULL la orice alt generic.
+	sitetypes       as FB_SITETYPES ptr
 end type
 
 ''
@@ -1027,6 +1049,10 @@ type SYMBCTX
 	'' 't' anywhere in scope broke every 'of T' generic.  Counted rather than
 	'' boolean, because instantiations nest.
 	hidelocals      as integer
+
+	'' Tipurile locale făcute vizibile de reluarea în curs, sau NULL.
+	'' Vezi symbSetSiteTypes( ).
+	sitetypes       as FB_SITETYPES ptr
 
 	def             as SYMB_DEF_CTX             '' #define context
 
@@ -1669,6 +1695,14 @@ declare sub symbKeepLocalTypes _
 	( _
 		byval tb as FBSYMBOLTB ptr _
 	)
+
+declare function symbNewSiteTypes( ) as FB_SITETYPES ptr
+
+declare function symbSetSiteTypes _
+	( _
+		byval sitetypes as FB_SITETYPES ptr, _
+		byval isrestore as integer _
+	) as FB_SITETYPES ptr
 
 declare sub symbDelScopeTb _
 	( _

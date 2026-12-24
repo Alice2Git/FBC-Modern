@@ -99,6 +99,7 @@ sub symbInitSymbols static
 	symb.hashlist.head = NULL
 	symb.hashlist.tail = NULL
 	symb.hidelocals = 0
+	symb.sitetypes = NULL
 
 	symbHashListAdd( symb.hashtb )
 
@@ -247,6 +248,21 @@ end sub
 '' add
 ''::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
 
+'' Tipurile locale făcute vizibile într-un lambda (FB_SITETYPES) nu ocupă numele:
+'' corpul e altă procedură și își poate declara propriul tip cu același nume.
+private function hSkipSiteTypes( byval sym as FBSYMBOL ptr ) as FBSYMBOL ptr
+	while( sym <> NULL )
+		if( sym->class <> FB_SYMBCLASS_TYPEDEF ) then
+			exit while
+		end if
+		if( (sym->stats and FB_SYMBSTATS_SITETYPE) = 0 ) then
+			exit while
+		end if
+		sym = sym->hash.next
+	wend
+	function = sym
+end function
+
 '':::::
 function symbCanDuplicate _
 	( _
@@ -255,6 +271,11 @@ function symbCanDuplicate _
 	) as integer
 
 	function = FALSE
+
+	head_sym = hSkipSiteTypes( head_sym )
+	if( head_sym = NULL ) then
+		return TRUE
+	end if
 
 	select case as const s->class
 	'' adding a define, keyword, namespace, class or field?
@@ -284,7 +305,7 @@ function symbCanDuplicate _
 				exit function
 			end select
 
-			head_sym = head_sym->hash.next
+			head_sym = hSkipSiteTypes( head_sym->hash.next )
 		loop while( head_sym <> NULL )
 
 	'' forward ref?
@@ -306,7 +327,7 @@ function symbCanDuplicate _
 				end if
 			end select
 
-			head_sym = head_sym->hash.next
+			head_sym = hSkipSiteTypes( head_sym->hash.next )
 		loop while( head_sym <> NULL )
 
 	'' constant or proc?
@@ -359,7 +380,7 @@ function symbCanDuplicate _
 				exit function
 			end select
 
-			head_sym = head_sym->hash.next
+			head_sym = hSkipSiteTypes( head_sym->hash.next )
 		loop while( head_sym <> NULL )
 
 	'' variable?
@@ -444,7 +465,7 @@ function symbCanDuplicate _
 				exit function
 			end select
 
-			head_sym = head_sym->hash.next
+			head_sym = hSkipSiteTypes( head_sym->hash.next )
 		loop while( head_sym <> NULL )
 
 	'' label?
@@ -466,7 +487,7 @@ function symbCanDuplicate _
 				end if
 			end select
 
-			head_sym = head_sym->hash.next
+			head_sym = hSkipSiteTypes( head_sym->hash.next )
 		loop while( head_sym <> NULL )
 
 	'' param?
@@ -492,7 +513,7 @@ function symbCanDuplicate _
 
 			end select
 
-			head_sym = head_sym->hash.next
+			head_sym = hSkipSiteTypes( head_sym->hash.next )
 		loop while( head_sym <> NULL )
 
 	end select
