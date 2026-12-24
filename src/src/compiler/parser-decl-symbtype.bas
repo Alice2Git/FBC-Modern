@@ -249,23 +249,19 @@ sub AmbigiousSizeofInfo.maybeWarn( byval tk as integer, byval refers_to_type as 
 	errReportWarn( FB_WARNINGMSG_AMBIGIOUSLENSIZEOF, , , msg )
 end sub
 
-'' Does the current token name a generic?  Cheap: the lexer already attached the
-'' symbol chain, so this costs no extra look-ahead.
-private function hIsGenericName( ) as integer
-	dim as FBSYMCHAIN ptr chain_ = lexGetSymChain( )
+'' Does the current token name a generic TYPE or UNION?  Cheap: the lexer already
+'' attached the symbol chain, so this costs no extra look-ahead.
+''
+'' O procedură generică nu e un tip: 'M( of short )( 1 )' e un apel, deci o
+'' expresie.
+private function hIsGenericTypeName( ) as integer
+	dim as FBSYMBOL ptr gensym = genLookupGeneric( )
 
-	while( chain_ <> NULL )
-		dim as FBSYMBOL ptr sym = chain_->sym
-		while( sym <> NULL )
-			if( symbIsGeneric( sym ) ) then
-				return TRUE
-			end if
-			sym = sym->hash.next
-		wend
-		chain_ = symbChainGetNext( chain_ )
-	wend
+	if( gensym = NULL ) then
+		return FALSE
+	end if
 
-	function = FALSE
+	function = (gensym->gen.kind <> FB_GENERICKIND_PROC)
 end function
 
 function cTypeOrExpression _
@@ -339,7 +335,7 @@ function cTypeOrExpression _
 				'' disturbs macro expansion.  Doing it for every '(' broke ordinary
 				'' macro calls like 'check( 0, and, 0, 0 )'.
 				maybe_type = FALSE
-				if( hIsGenericName( ) ) then
+				if( hIsGenericTypeName( ) ) then
 					if( ucase( *lexGetLookAheadText( 2 ) ) = "OF" ) then
 						maybe_type = TRUE
 					end if
@@ -826,6 +822,11 @@ function cSymbolType _
 					case FB_SYMBCLASS_CONST, FB_SYMBCLASS_VAR, FB_SYMBCLASS_FIELD, _
 					     FB_SYMBCLASS_PROC
 						parser.nsprefix = chain_
+					case FB_SYMBCLASS_GENERIC
+						'' la fel 'typeof( N.H( d ) )', cu H procedură generică
+						if( chain_->sym->gen.kind = FB_GENERICKIND_PROC ) then
+							parser.nsprefix = chain_
+						end if
 					end select
 				end if
 
@@ -835,24 +836,28 @@ function cSymbolType _
 						select case symbGetClass( sym )
 						'' a generic: 'Foo( of long )' instantiates it.  A bare
 						'' 'Foo' is an error -- it is a template, not a type.
+						'' (o procedură generică nu e un tip: se trece mai departe,
+						'' iar cTypeOrExpression() reia numele ca expresie)
 						case FB_SYMBCLASS_GENERIC
-							lexSkipToken( LEXCHECK_POST_SUFFIX )
-							subtype = cGenericTypeArgs( sym )
-							if( subtype = NULL ) then
-								'' error recovery: fake a type
-								dtype = FB_DATATYPE_INTEGER
-								lgt = typeGetSize( FB_DATATYPE_INTEGER )
-							elseif( symbIsFwdRef( subtype ) ) then
-								'' still being instantiated (a generic whose body
-								'' mentions itself); legal behind a pointer, and
-								'' symbCheckFwdRef patches it when the body completes
-								dtype = FB_DATATYPE_FWDREF
-								lgt = 0
-							else
-								dtype = FB_DATATYPE_STRUCT
-								lgt = symbGetSizeOf( subtype )
+							if( sym->gen.kind <> FB_GENERICKIND_PROC ) then
+								lexSkipToken( LEXCHECK_POST_SUFFIX )
+								subtype = cGenericTypeArgs( sym )
+								if( subtype = NULL ) then
+									'' error recovery: fake a type
+									dtype = FB_DATATYPE_INTEGER
+									lgt = typeGetSize( FB_DATATYPE_INTEGER )
+								elseif( symbIsFwdRef( subtype ) ) then
+									'' still being instantiated (a generic whose body
+									'' mentions itself); legal behind a pointer, and
+									'' symbCheckFwdRef patches it when the body completes
+									dtype = FB_DATATYPE_FWDREF
+									lgt = 0
+								else
+									dtype = FB_DATATYPE_STRUCT
+									lgt = symbGetSizeOf( subtype )
+								end if
+								exit do, do
 							end if
-							exit do, do
 
 						case FB_SYMBCLASS_STRUCT
 							lexSkipToken( LEXCHECK_POST_SUFFIX )

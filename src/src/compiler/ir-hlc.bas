@@ -758,36 +758,10 @@ private sub hEmitUDT( byval s as FBSYMBOL ptr, byval is_ptr as integer )
 		return
 	end if
 
-	if( symbIsLocal( s ) ) then
-		'' Write declaration to corresponding scope
-		'' (FB_MAINSCOPE=0 maps to section index 1)
-		section = 1 + symbGetScope( s )
-
-		'' Local to FB main? Convert to explicit main() function...
-		'' (should only happen while emitting main(), since we won't
-		'' see main's locals from elsewhere)
-		if( symbGetScope( s ) = FB_MAINSCOPE ) then
-			section += 1
-
-		'' global namespace due the implicit MAIN?
-		elseif( symbGetNamespace( s ) = @symbGetGlobalNamespc( ) ) then
-			section += 1
-
-		end if
-
-		'' Switching from a parent to a child scope isn't allowed,
-		'' the UDT declaration will be forced to be emitted in the
-		'' parent scope anyways, since apparently that's where we
-		'' need it. (used by _procAllocStaticVars())
-		if( section > ctx.section ) then
-			section = ctx.section
-		end if
-	else
-		'' Write to toplevel
-		section = 0
-	end if
-
-	section = sectionGosub( section )
+	'' Mereu la toplevel, și tipurile locale: numele lor mangled sunt unice în
+	'' modul.  Emis în funcția C unde e declarat, un tip local folosit ca argument
+	'' de tip era necunoscut în corpul instanțierii, care e altă funcție C.
+	section = sectionGosub( 0 )
 
 	select case as const symbGetClass( s )
 	case FB_SYMBCLASS_ENUM
@@ -1647,12 +1621,9 @@ private sub _procAllocStaticVars( byval sym as FBSYMBOL ptr )
 				'' arrays - the dynamic array symbol itself is
 				'' not even emitted by hMaybeEmitLocalVar().
 				''
-				'' Note that for static locals the descriptor and the
-				'' descriptor UDT will be local too, but since we're
-				'' emitting to the toplevel section, the descriptor
-				'' will end up there, and hEmitUDT() isn't allowed
-				'' to emit the descriptor UDT locally.
-				'' (this way we force it to be emitted globally)
+				'' Note that for static locals the descriptor will be
+				'' local too, but it ends up in the toplevel section,
+				'' as hEmitUDT() does for the descriptor UDT.
 				''
 				desc = symbGetArrayDescriptor( sym )
 				if( desc ) then

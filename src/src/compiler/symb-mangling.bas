@@ -196,6 +196,37 @@ private sub symbSetMangledId( byval sym as FBSYMBOL ptr, byref mangled as string
 	*sym->id.mangled = mangled
 end sub
 
+'' Numărul care face unic numele mangled al unui tip local.
+''
+'' Se dă o singură dată pentru fiecare tip.  Un număr nou la fiecare mangling
+'' făcea din același tip alt argument la fiecare mențiune: 'Box( of L )' scris de
+'' două ori într-o procedură dădea două tipuri diferite (error 181 la atribuire),
+'' iar instanțierea unui generic nu se regăsea niciodată în cache.
+private function hGetLocalUdtId( byval sym as FBSYMBOL ptr ) as integer
+	'' !!!TODO!!! should localUDTcounter reset between modules and on restarts with fbRestartableStaticVariable()?
+	static localUDTcounter as integer = 1
+
+	select case symbGetClass( sym )
+	case FB_SYMBCLASS_STRUCT
+		if( sym->udt.localid = 0 ) then
+			sym->udt.localid = localUDTcounter
+			localUDTcounter += 1
+		end if
+		function = sym->udt.localid
+
+	case FB_SYMBCLASS_ENUM
+		if( sym->enum_.localid = 0 ) then
+			sym->enum_.localid = localUDTcounter
+			localUDTcounter += 1
+		end if
+		function = sym->enum_.localid
+
+	case else
+		function = localUDTcounter
+		localUDTcounter += 1
+	end select
+end function
+
 private sub hMangleUdtId( byref mangled as string, byval sym as FBSYMBOL ptr )
 	dim as integer arraydtype = any
 	dim as FBSYMBOL ptr arraysubtype = any
@@ -208,18 +239,15 @@ private sub hMangleUdtId( byref mangled as string, byval sym as FBSYMBOL ptr )
 		'' unique so we avoid collisions between structs that have the same name
 		'' in different scopes regardless if the types are actually the same or not
 
-		'' !!!TODO!!! should localUDTcounter reset between modules and on restarts with fbRestartableStaticVariable()?
-		static localUDTcounter as integer = 1
 		dim tmp as string
 		if( sym->id.alias ) then
 			tmp = *sym->id.alias
 		else
 			tmp = *sym->id.name
 		end if
-		tmp += "$" + str(localUDTcounter)
+		tmp += "$" + str( hGetLocalUdtId( sym ) )
 		mangled += str( len(tmp) )
 		mangled += tmp
-		localUDTcounter += 1
 	else
 		if( sym->id.alias ) then
 			mangled += str( len( *sym->id.alias ) )

@@ -543,6 +543,7 @@ type FBS_STRUCT
 	base            as FBSYMBOL_ ptr            '' base class
 	anonparent      as FBSYMBOL_ ptr
 	natalign        as integer                  '' UDT's natural alignment based on largest natural field alignment
+	localid         as integer                  '' numărul din numele mangled al unui tip local, 0 = încă nedat (hMangleUdtId)
 	unpadlgt        as longint                  '' unpadded len
 	options         as long                     '' FB_UDTOPT
 	bitpos          as ubyte
@@ -561,6 +562,7 @@ type FBS_ENUM
 	ns              as FBNAMESPC
 
 	elements        as integer
+	localid         as integer                  '' ca la FBS_STRUCT
 	dbg             as FB_STRUCT_DBG
 end type
 
@@ -1661,6 +1663,11 @@ declare sub symbDelSymbolTb _
 	( _
 		byval tb as FBSYMBOLTB ptr, _
 		byval hashonly as integer _
+	)
+
+declare sub symbKeepLocalTypes _
+	( _
+		byval tb as FBSYMBOLTB ptr _
 	)
 
 declare sub symbDelScopeTb _

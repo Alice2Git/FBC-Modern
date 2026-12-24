@@ -55,6 +55,7 @@ function symbAddEnum _
 	e->enum_.ns.ext = NULL
 
 	e->enum_.elements = 0
+	e->enum_.localid = 0
 	e->enum_.dbg.typenum = INVALID
 
 	'' check for forward references
