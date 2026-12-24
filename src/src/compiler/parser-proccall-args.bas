@@ -303,7 +303,21 @@ private function hOvlProcArgList _
 	function = NULL
 	have_eq_outside_parens = FALSE
 
-	params = symGetProcOvlMaxParams( proc )
+	'' a generic procedure with the same name is a candidate too
+	dim as FBSYMBOL ptr gensym = genGetGenericOfProc( proc )
+
+	if( symbGetProcIsOverloaded( proc ) ) then
+		params = symGetProcOvlMaxParams( proc )
+	else
+		params = symbGetProcParams( proc )
+	end if
+
+	if( gensym <> NULL ) then
+		dim as integer genparams = genGetParamCount( gensym )
+		if( genparams > params ) then
+			params = genparams
+		end if
+	end if
 
 	args = arg_list->args
 	if( (options and FB_PARSEROPT_HASINSTPTR) <> 0 ) then
@@ -361,13 +375,24 @@ private function hOvlProcArgList _
 		end if
 	end if
 
-	ovlproc = symbFindClosestOvlProc( proc, _
-	                                  args, _
-	                                  iif( (options and FB_PARSEROPT_HASINSTPTR) <> 0, _
-	                                       arg_list->head->next, _
-	                                       arg_list->head ), _
-	                                  @err_num, _
-	                                  find_options )
+	ovlproc = NULL
+
+	'' The generic goes before the overloads that need a conversion, but after
+	'' one that takes the arguments as they are.  (No instance ptr to skip here:
+	'' a member procedure cannot be generic.)
+	if( gensym <> NULL ) then
+		ovlproc = genFindInferredProc( gensym, proc, args, arg_list->head )
+	end if
+
+	if( ovlproc = NULL ) then
+		ovlproc = symbFindClosestOvlProc( proc, _
+		                                  args, _
+		                                  iif( (options and FB_PARSEROPT_HASINSTPTR) <> 0, _
+		                                       arg_list->head->next, _
+		                                       arg_list->head ), _
+		                                  @err_num, _
+		                                  find_options )
+	end if
 
 	if( ovlproc = NULL ) then
 		symbFreeOvlCallArgs( @parser.ovlarglist, arg_list )
@@ -481,6 +506,11 @@ function cProcArgList _
 	dim as FBSYMBOL ptr param = any
 	dim as ASTNODE ptr procexpr = any, expr = any
 	dim as FB_CALL_ARG ptr arg = any
+
+	'' a generic procedure with the same name?
+	if( genGetGenericOfProc( proc ) <> NULL ) then
+		return hOvlProcArgList( base_parent, proc, arg_list, options )
+	end if
 
 	'' overloaded?
 	if( symbGetProcIsOverloaded( proc ) ) then

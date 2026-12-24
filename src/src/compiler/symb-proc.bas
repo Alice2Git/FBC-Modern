@@ -934,6 +934,17 @@ add_proc:
 						proc->pattrib or= FB_PROCATTRIB_OVERLOADED
 					end if
 				end if
+
+				'' Sharing its name with a generic procedure makes it a
+				'' candidate in the same overload resolution, OVERLOAD or
+				'' not, so what cannot be overloaded cannot share the name
+				'' either.  The other order is checked by
+				'' cGenericProcDeclNew( ).
+				if( genGetGenericOfProc( proc ) <> NULL ) then
+					if( hCanOverload( sym ) = FALSE ) then
+						exit function
+					end if
+				end if
 			end if
 		end if
 
@@ -2500,6 +2511,142 @@ function symbFindClosestOvlProc _
 			function = NULL
 		end if
 	end if
+
+end function
+
+'' Can this procedure be a candidate in overload resolution?  Not with a vararg
+'' or an AS ANY parameter.
+function symbCanOverloadProc _
+	( _
+		byval proc as FBSYMBOL ptr _
+	) as integer
+
+	function = hCanOverload( proc )
+
+end function
+
+'' Is the argument of exactly the parameter's type?
+''
+'' Only asked for overloads hCheckOvlProc( ) already accepted, so CONSTness and
+'' the parameter mode are known to be fine; this tells "the same type" from
+'' "convertible".  The match score cannot: it gives FULLMATCH-ish values to an
+'' up-cast and to STRING -> ZSTRING PTR as well.
+private function hIsExactOvlArg _
+	( _
+		byval param as FBSYMBOL ptr, _
+		byval arg as FB_CALL_ARG ptr _
+	) as integer
+
+	'' an omitted argument uses the default, nothing is converted
+	if( arg->expr = NULL ) then
+		return TRUE
+	end if
+
+	dim as integer param_dtype = symbGetType( param )
+	dim as integer arg_dtype = astGetDataType( arg->expr )
+	dim as FBSYMBOL ptr param_subtype = symbGetSubType( param )
+	dim as FBSYMBOL ptr arg_subtype = astGetSubType( arg->expr )
+
+	'' 'byval p' given to a BYREF parameter passes the address itself.  That is
+	'' written with one particular parameter in mind.
+	if( (arg->mode = FB_PARAMMODE_BYVAL) and _
+	    (symbGetParamMode( param ) = FB_PARAMMODE_BYREF) ) then
+		return (typeGetClass( arg_dtype ) <> FB_DATACLASS_UDT)
+	end if
+
+	'' A string literal, a ZSTRING or a fixed-length string counts as STRING,
+	'' just as type argument inference binds T to STRING for them
+	'' (hBindPattern( )): there is no other way to write an overload for "abc".
+	select case arg_dtype
+	case FB_DATATYPE_CHAR, FB_DATATYPE_FIXSTR
+		if( param_dtype = FB_DATATYPE_STRING ) then
+			return TRUE
+		end if
+	end select
+
+	if( param_dtype <> arg_dtype ) then
+		return FALSE
+	end if
+
+	if( param_subtype = arg_subtype ) then
+		return TRUE
+	end if
+
+	'' every procedure pointer type has its own symbol: compare signatures
+	if( typeGetDtOnly( param_dtype ) = FB_DATATYPE_FUNCTION ) then
+		return (symbCalcProcMatch( param_subtype, arg_subtype, 0 ) = FB_OVLPROC_FULLMATCH)
+	end if
+
+	function = FALSE
+
+end function
+
+'' Does any of the overloads take these arguments without converting one?
+''
+'' Used when a generic procedure shares the overloads' name: such an overload
+'' is preferred to the generic, the others are not.
+''
+'' With a rival -- an instantiation of that generic taking the same arguments --
+'' a conversion the rival needs too does not count.  Both of
+''     J overload ( byval x as longint, byval indent as long )
+''     J( of T )( byref x as const T, byval indent as long )
+'' convert the 2 in 'J( n, 2 )', an INTEGER, so it says nothing about which to
+'' take; n does.
+function symbHasExactOvlProc _
+	( _
+		byval ovl_head_proc as FBSYMBOL ptr, _
+		byval args as integer, _
+		byval arg_head as FB_CALL_ARG ptr, _
+		byval rival as FBSYMBOL ptr _
+	) as integer
+
+	dim as FBSYMBOL ptr ovl = ovl_head_proc
+	dim as FB_ERRMSG err_num = FB_ERRMSG_OK
+
+	do
+		dim as integer exact_matches = any, is_match = any
+
+		hCheckOvlProc( ovl_head_proc, args, arg_head, @err_num, _
+		               FB_SYMBFINDOPT_NO_ERROR, ovl, exact_matches, is_match )
+
+		if( is_match ) then
+			dim as FBSYMBOL ptr param = symbGetProcHeadParam( ovl )
+			dim as FBSYMBOL ptr rivalparam = NULL
+			dim as FB_CALL_ARG ptr arg = arg_head
+			dim as integer is_exact = TRUE
+
+			if( rival <> NULL ) then
+				rivalparam = symbGetProcHeadParam( rival )
+			end if
+
+			for i as integer = 0 to args-1
+				if( hIsExactOvlArg( param, arg ) = FALSE ) then
+					if( rivalparam = NULL ) then
+						is_exact = FALSE
+						exit for
+					end if
+					if( hIsExactOvlArg( rivalparam, arg ) ) then
+						is_exact = FALSE
+						exit for
+					end if
+				end if
+
+				param = param->next
+				arg = arg->next
+				if( rivalparam <> NULL ) then
+					rivalparam = rivalparam->next
+				end if
+			next
+
+			if( is_exact ) then
+				return TRUE
+			end if
+		end if
+
+		ovl = symbGetProcOvlNext( ovl )
+	loop while( ovl <> NULL )
+
+	function = FALSE
 
 end function
 

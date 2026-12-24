@@ -533,6 +533,10 @@ type FB_GENINST
 	nsp             as FBSYMBOL ptr             '' synthetic namespace holding the type-parameter TYPEDEFs
 	inprogress      as integer                  '' body still being replayed
 
+	'' A generic procedure that was only tried as a candidate for a call: the
+	'' prototype exists, the body has not been queued.
+	bodyunowed      as integer
+
 	'' where this instantiation was asked for, and how to describe it.  Kept as
 	'' private copies because member bodies are replayed later, long after
 	'' env.inf has moved on.
@@ -743,6 +747,7 @@ private sub hCacheAdd _
 	n->inst = inst
 	n->nsp = NULL
 	n->inprogress = FALSE
+	n->bodyunowed = FALSE
 
 	'' the list is NOCLEAR, so every field has to be set explicitly
 	n->desc = NULL
@@ -896,6 +901,7 @@ sub genQueueProcBodies _
 		if( (n->gensym = gensym) andalso (n->inprogress = FALSE) andalso (n->nsp <> NULL) ) then
 			if( nsp <> NULL ) then
 				if( n->nsp = nsp ) then
+					n->bodyunowed = FALSE
 					dim as FB_GENPROC ptr b = genGetProcBodies( gensym )
 					while( b )
 						hPendAdd( n, b )
@@ -1450,7 +1456,8 @@ function genInstantiateProc _
 		byval gensym as FBSYMBOL ptr, _
 		argdtype() as integer, _
 		argsubtype() as FBSYMBOL ptr, _
-		byval argcount as integer _
+		byval argcount as integer, _
+		byval owebody as integer _
 	) as FBSYMBOL ptr
 
 	dim as FBSYMBOL ptr nsp = any, prm = any, inst = any
@@ -1482,9 +1489,15 @@ function genInstantiateProc _
 
 	id = hArgKey( gensym, argdtype(), argsubtype(), argcount )
 
-	inst = hCacheLookup( gensym, id )
-	if( inst ) then
-		return inst
+	dim as FB_GENINST ptr entry = hCacheFind( gensym, id )
+	if( entry ) then
+		if( entry->inst ) then
+			'' so far only a candidate, and now it is called?
+			if( owebody andalso entry->bodyunowed ) then
+				genQueueProcBodies( gensym, entry->nsp, NULL )
+			end if
+			return entry->inst
+		end if
 	end if
 
 	genEnterGlobalScope( gs, gensym, TRUE )
@@ -1532,7 +1545,7 @@ function genInstantiateProc _
 	'' same-argument self-call during the header replay is not possible anyway,
 	'' since a header contains no calls.
 	hCacheAdd( gensym, id, NULL )
-	dim as FB_GENINST ptr entry = hCacheFind( gensym, id )
+	entry = hCacheFind( gensym, id )
 	if( entry ) then
 		entry->nsp = nsp
 		entry->desc = descz
@@ -1646,7 +1659,11 @@ function genInstantiateProc _
 	end if
 
 	'' DEFERRED: the body, at the next module-level statement boundary
-	genQueueProcBodies( gensym, nsp, NULL )
+	if( owebody ) then
+		genQueueProcBodies( gensym, nsp, NULL )
+	elseif( entry ) then
+		entry->bodyunowed = TRUE
+	end if
 
 	genLeaveGlobalScope( gs )
 
@@ -2409,6 +2426,233 @@ function cGenericProcArgs( byval gensym as FBSYMBOL ptr ) as FBSYMBOL ptr
 	function = genInstantiateProc( gensym, argdtype(), argsubtype(), argcount )
 end function
 
+'' Unify a generic procedure's parameters with the arguments of a call.
+''
+'' argexpr() holds the argcount arguments, NULL for an omitted one; the entries
+'' for the parameters after them are set to NULL here.  Returns FALSE, silently,
+'' if some type parameter cannot be bound; otherwise bounddtype()/boundsubtype()
+'' are the type arguments and paramcount the number of parameters.
+private function hInferTypeArgs _
+	( _
+		byval gensym as FBSYMBOL ptr, _
+		byval body as FB_GENPROC ptr, _
+		argexpr() as ASTNODE ptr, _
+		byval argcount as integer, _
+		bounddtype() as integer, _
+		boundsubtype() as FBSYMBOL ptr, _
+		byref paramcount as integer _
+	) as integer
+
+	static as FB_GENPARAMPAT pat( 0 to FB_MAXGENERICARGS-1 )
+	dim as integer isbound( 0 to FB_MAXGENERICARGS-1 )
+
+	function = FALSE
+
+	for i as integer = 0 to gensym->gen.paramcount-1
+		isbound( i ) = FALSE
+	next
+
+	paramcount = hScanParamPatterns( gensym, body->hdrhead, pat() )
+
+	if( (paramcount < argcount) orelse (paramcount > FB_MAXGENERICARGS) ) then
+		exit function
+	end if
+
+	'' Arguments left out at the end are omitted ones too.  An omitted
+	'' argument binds nothing, so a type parameter that only its parameter
+	'' mentions stays unbound, and is refused below.
+	for i as integer = argcount to paramcount-1
+		argexpr( i ) = NULL
+	next
+
+	for i as integer = 0 to paramcount-1
+		if( argexpr( i ) = NULL ) then
+			if( pat( i ).hasdefault = FALSE ) then
+				exit function
+			end if
+		elseif( hBindPattern( pat( i ), astGetFullType( argexpr( i ) ), astGetSubtype( argexpr( i ) ), _
+		                      bounddtype(), boundsubtype(), isbound() ) = FALSE ) then
+			exit function
+		end if
+	next
+
+	for i as integer = 0 to gensym->gen.paramcount-1
+		if( isbound( i ) = FALSE ) then
+			exit function
+		end if
+	next
+
+	function = TRUE
+end function
+
+'' ----------------------------------------------------------------------------
+'' A generic procedure and ordinary ones with the same name
+'' ----------------------------------------------------------------------------
+''
+''     function J overload ( byval x as longint ) as string
+''     function J( of T )( byref x as const T ) as string
+''
+'' Both symbols sit in the same hash chain, in declaration order, and a name
+'' lookup returns the last one declared.  Taking that one alone made it hide the
+'' other: the generic won even over an exact overload, or no overload matched
+'' and the generic was never tried.
+''
+'' Instead, whichever is found first, the call goes through hOvlProcArgList( ):
+''   1. an ordinary overload taking the arguments without converting any -- any
+''      that the generic would not have to convert too,
+''   2. the generic, if its type arguments can be inferred and it takes them,
+''   3. the ordinary overloads again, conversions included.
+'' With '( of ... )' written it is always the generic.
+
+function genGetGenericOfProc( byval proc as FBSYMBOL ptr ) as FBSYMBOL ptr
+	'' Only an overload head is in the hash table; a procedure pointer type, the
+	'' other overloads and most compiler-made procedures are not.
+	if( proc->hash.item = NULL ) then
+		return NULL
+	end if
+
+	dim as FBSYMBOL ptr s = proc->hash.prev
+	while( s )
+		if( symbIsGeneric( s ) ) then
+			if( s->gen.kind = FB_GENERICKIND_PROC ) then
+				return s
+			end if
+		end if
+		s = s->hash.prev
+	wend
+
+	s = proc->hash.next
+	while( s )
+		if( symbIsGeneric( s ) ) then
+			if( s->gen.kind = FB_GENERICKIND_PROC ) then
+				return s
+			end if
+		end if
+		s = s->hash.next
+	wend
+
+	function = NULL
+end function
+
+function genGetProcOfGeneric( byval gensym as FBSYMBOL ptr ) as FBSYMBOL ptr
+	if( (gensym->hash.item = NULL) orelse (gensym->gen.kind <> FB_GENERICKIND_PROC) ) then
+		return NULL
+	end if
+
+	dim as FBSYMBOL ptr s = gensym->hash.prev
+	while( s )
+		if( symbIsProc( s ) ) then
+			return s
+		end if
+		s = s->hash.prev
+	wend
+
+	s = gensym->hash.next
+	while( s )
+		if( symbIsProc( s ) ) then
+			return s
+		end if
+		s = s->hash.next
+	wend
+
+	function = NULL
+end function
+
+function genSelectProcOrGeneric( byval sym as FBSYMBOL ptr ) as FBSYMBOL ptr
+	dim as FBSYMBOL ptr other = any
+
+	select case symbGetClass( sym )
+	case FB_SYMBCLASS_PROC
+		other = genGetGenericOfProc( sym )
+		if( other <> NULL ) then
+			if( genHasExplicitTypeArgsAfterId( ) ) then
+				return other
+			end if
+		end if
+
+	case FB_SYMBCLASS_GENERIC
+		other = genGetProcOfGeneric( sym )
+		if( other <> NULL ) then
+			if( genHasExplicitTypeArgsAfterId( ) = FALSE ) then
+				return other
+			end if
+		end if
+	end select
+
+	function = sym
+end function
+
+'' How many parameters a generic procedure declares.
+function genGetParamCount( byval gensym as FBSYMBOL ptr ) as integer
+	static as FB_GENPARAMPAT pat( 0 to FB_MAXGENERICARGS-1 )
+	dim as FB_GENPROC ptr body = genGetProcBodies( gensym )
+	if( body = NULL ) then
+		return 0
+	end if
+	function = hScanParamPatterns( gensym, body->hdrhead, pat() )
+end function
+
+function genFindInferredProc _
+	( _
+		byval gensym as FBSYMBOL ptr, _
+		byval ovl_head_proc as FBSYMBOL ptr, _
+		byval args as integer, _
+		byval arg_head as FB_CALL_ARG ptr _
+	) as FBSYMBOL ptr
+
+	dim as ASTNODE ptr argexpr( 0 to FB_MAXGENERICARGS-1 )
+	dim as integer bounddtype( 0 to FB_MAXGENERICARGS-1 )
+	dim as FBSYMBOL ptr boundsubtype( 0 to FB_MAXGENERICARGS-1 )
+	dim as integer paramcount = any
+	dim as FB_ERRMSG err_num = FB_ERRMSG_OK
+
+	function = NULL
+
+	dim as FB_GENPROC ptr body = genGetProcBodies( gensym )
+	if( (body = NULL) orelse (args > FB_MAXGENERICARGS) ) then
+		exit function
+	end if
+
+	'' Asked first without the generic, so that a header which is invalid for a
+	'' type with an overload of its own is not replayed for it.
+	if( symbHasExactOvlProc( ovl_head_proc, args, arg_head ) ) then
+		exit function
+	end if
+
+	dim as FB_CALL_ARG ptr arg = arg_head
+	for i as integer = 0 to args-1
+		argexpr( i ) = arg->expr
+		arg = arg->next
+	next
+
+	if( hInferTypeArgs( gensym, body, argexpr(), args, _
+	                    bounddtype(), boundsubtype(), paramcount ) = FALSE ) then
+		exit function
+	end if
+
+	'' Inference looks only at the parameters that mention a type parameter; the
+	'' rest are known once the header has been replayed.  The body is not asked
+	'' for until the call is known to go there: compiling it for a type nobody
+	'' calls it with could be an error of its own.
+	dim as FBSYMBOL ptr inst = genInstantiateProc( gensym, bounddtype(), boundsubtype(), _
+	                                               gensym->gen.paramcount, FALSE )
+	if( inst = NULL ) then
+		exit function
+	end if
+
+	if( symbFindClosestOvlProc( inst, args, arg_head, @err_num, FB_SYMBFINDOPT_NO_ERROR ) = NULL ) then
+		exit function
+	end if
+
+	if( symbHasExactOvlProc( ovl_head_proc, args, arg_head, inst ) ) then
+		exit function
+	end if
+
+	genQueueProcBodies( gensym, symbGetNamespace( inst ), NULL )
+
+	function = inst
+end function
+
 '' An inferred call: 'Swap2( x, y )', with no type arguments written.
 ''
 '' The argument expressions are parsed HERE, before the procedure exists, which
@@ -2428,14 +2672,9 @@ function cGenericProcInferredCall _
 		byval options as FB_PARSEROPT _
 	) as ASTNODE ptr
 
-	static as FB_GENPARAMPAT pat( 0 to FB_MAXGENERICARGS-1 )
 	dim as ASTNODE ptr argexpr( 0 to FB_MAXGENERICARGS-1 )
-	dim as integer argdtype( 0 to FB_MAXGENERICARGS-1 )
-	dim as FBSYMBOL ptr argsubtype( 0 to FB_MAXGENERICARGS-1 )
-
 	dim as integer bounddtype( 0 to FB_MAXGENERICARGS-1 )
 	dim as FBSYMBOL ptr boundsubtype( 0 to FB_MAXGENERICARGS-1 )
-	dim as integer isbound( 0 to FB_MAXGENERICARGS-1 )
 
 	dim as integer argcount = 0, paramcount = any
 
@@ -2473,10 +2712,6 @@ function cGenericProcInferredCall _
 			end if
 
 			argexpr( argcount ) = e
-			if( e ) then
-				argdtype( argcount ) = astGetFullType( e )
-				argsubtype( argcount ) = astGetSubtype( e )
-			end if
 			argcount += 1
 
 			if( lexGetToken( ) <> CHAR_COMMA ) then
@@ -2491,44 +2726,11 @@ function cGenericProcInferredCall _
 		return NULL
 	end if
 
-	'' unify
-	for i as integer = 0 to gensym->gen.paramcount-1
-		isbound( i ) = FALSE
-	next
-
-	paramcount = hScanParamPatterns( gensym, body->hdrhead, pat() )
-
-	if( (paramcount < argcount) orelse (paramcount > FB_MAXGENERICARGS) ) then
+	if( hInferTypeArgs( gensym, body, argexpr(), argcount, _
+	                    bounddtype(), boundsubtype(), paramcount ) = FALSE ) then
 		errReportEx( FB_ERRMSG_CANTINFERTYPEARGS, genGenericName( gensym ) )
 		return NULL
 	end if
-
-	'' Arguments left out at the end are omitted ones too.  An omitted
-	'' argument binds nothing, so a type parameter that only its parameter
-	'' mentions stays unbound, and is reported below.
-	for i as integer = argcount to paramcount-1
-		argexpr( i ) = NULL
-	next
-
-	for i as integer = 0 to paramcount-1
-		if( argexpr( i ) = NULL ) then
-			if( pat( i ).hasdefault = FALSE ) then
-				errReportEx( FB_ERRMSG_CANTINFERTYPEARGS, genGenericName( gensym ) )
-				return NULL
-			end if
-		elseif( hBindPattern( pat( i ), argdtype( i ), argsubtype( i ), _
-		                      bounddtype(), boundsubtype(), isbound() ) = FALSE ) then
-			errReportEx( FB_ERRMSG_CANTINFERTYPEARGS, genGenericName( gensym ) )
-			return NULL
-		end if
-	next
-
-	for i as integer = 0 to gensym->gen.paramcount-1
-		if( isbound( i ) = FALSE ) then
-			errReportEx( FB_ERRMSG_CANTINFERTYPEARGS, genGenericName( gensym ) )
-			return NULL
-		end if
-	next
 
 	dim as FBSYMBOL ptr proc = genInstantiateProc( gensym, bounddtype(), boundsubtype(), _
 	                                               gensym->gen.paramcount )

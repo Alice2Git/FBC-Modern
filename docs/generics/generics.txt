@@ -175,6 +175,57 @@ A generic procedure may call another generic procedure, and a generic type's
 member may call a generic procedure.
 
 
+OVERLOADS AND GENERICS WITH THE SAME NAME
+-----------------------------------------
+
+One generic procedure and any number of ordinary ones may share a name, in the
+same namespace and in any declaration order:
+
+    function ToText overload ( byval x as integer ) as string
+    function ToText overload ( byref x as const string ) as string
+    function ToText( of T )( byref x as const T ) as string
+
+    print ToText( 3 )                       '' the INTEGER overload
+    print ToText( "abc" )                   '' the STRING overload
+    print ToText( someUdt )                 '' the generic
+    print ToText( of integer )( 3 )         '' the generic: asked for
+
+A call without '( of ... )' goes to
+
+  1. an ordinary overload that takes the arguments without converting any,
+  2. otherwise the generic, if its type arguments can be inferred and it takes
+     the arguments,
+  3. otherwise the ordinary overloads, conversions included -- the usual
+     overload resolution, with its usual errors 98 and 99.
+
+"Without converting" means the parameter has the argument's own type:
+
+  - CONST-ness does not count, and an omitted argument does not either.
+  - A string literal, a ZSTRING and a STRING * N count as STRING, as they do for
+    inference. ZSTRING PTR does not.
+  - INTEGER is neither LONG nor LONGINT, even where the size is the same, and a
+    literal like 3, or the sum of two LONGs, is an INTEGER. With only a LONGINT
+    overload, ToText( 3 ) goes to the generic. A set meant to cover the integers
+    needs an INTEGER overload.
+  - A derived type is not its base: with an overload taking 'byref as const
+    Parent', a Child goes to the generic.
+  - A conversion the generic would need as well does not count. If both take a
+    second parameter 'byval indent as long', the INTEGER 2 in 'ToText( n, 2 )'
+    does not push the call to the generic.
+
+A generic that turns out not to take the arguments is passed over in silence,
+and its body is not compiled for those types.
+
+The overloads a generic calls back into need at least a DECLARE before the call
+that instantiates it.
+
+One procedure without OVERLOAD can share its name with a generic too. One with a
+vararg or an AS ANY parameter cannot, since it cannot be overloaded: error 4,
+Duplicated definition, whichever comes second. Two generics cannot share a name.
+
+'@ToText' is the address of an ordinary overload, as before.
+
+
 GENERIC GLOBAL OPERATORS
 ------------------------
 
@@ -356,13 +407,14 @@ All measured, none blocking.
 TESTS
 -----
 
-src/tests/generics/ -- 42 files.
+src/tests/generics/ -- the main ones:
 
   instantiate-type.bas        instantiation, identity, nesting, UDT arguments
   member-procs.bas            out-of-line bodies, both parameter orders
   member-operators.bas        operators, properties, FOR/STEP/NEXT
   global-operators.bas        generic global operators and their inference
   generic-procs.bas           explicit and inferred type arguments
+  overload-same-name.bas      a generic and ordinary overloads with one name
   ctor-dtor.bas               construction, destruction, copy
   inheritance.bas             all three EXTENDS directions, virtual, RTTI
   recursive-generic.bas       self-reference through a pointer

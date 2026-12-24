@@ -5,6 +5,28 @@ Versiunea FBC-Modern e în `src/src/compiler/fb.bi` (`FB_VER_MAJOR` / `FB_VER_MI
 Lista completă, în engleză, e în `src/changelog.txt`. Compilatoarele gata făcute din `toolchains/`
 arată versiunea cu care au fost reconstruite ultima dată.
 
+## 1.20.2 — 2026-12-24
+
+Reparat
+- Un generic și procedurile normale cu același nume se rezolvă împreună, în orice ordine de
+  declarare. Până acum conta doar ce era declarat ultimul: un generic declarat după overload-uri le
+  ascundea fără niciun mesaj, chiar la potrivire exactă, iar declarat înaintea lor nu mai era încercat
+  (error 99). Ordinea, la un apel fără `( of ... )`:
+  1. un overload care ia argumentele fără conversie (o conversie de care ar avea nevoie și genericul
+     nu contează);
+  2. genericul, dacă tipurile se pot deduce și argumentele i se potrivesc;
+  3. overload-urile cu conversie.
+
+  Cu `( of ... )` scris, apelul merge mereu la generic.
+- O procedură cu parametru vararg sau `as any` nu poate fi supraîncărcată, deci nici nu poate avea
+  același nume cu un generic: error 4 la declarare, în ambele ordini.
+- Atenție: `INTEGER` și `LONGINT` sunt tipuri diferite, iar un literal ca `3` e `INTEGER`. Cu un
+  overload doar pe `LONGINT`, `J( 3 )` merge la generic; pentru întregi declară și un overload pe
+  `INTEGER`.
+- Teste: `src/tests/generics/overload-same-name.bas`, `src/tests/errors/generic-overload-errors.bas`.
+  Detalii în `docs/generics/generics.txt`.
+- Compilatoarele din `toolchains/` nu au fost reconstruite, deci nu au încă reparația.
+
 ## 1.20.1 — 2026-12-22
 
 Reparat
