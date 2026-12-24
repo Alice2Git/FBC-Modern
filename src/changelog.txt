@@ -1,3 +1,27 @@
+Version 1.20.3
+
+[fixed]
+- A TYPE or ENUM declared inside a procedure can be a type argument of a
+  generic: 'M( q )', 'M( of L )( q )', 'Box( of L )', 'FB.Array( of L )'. The
+  generic body is compiled after the procedure has ended, when the local type
+  was already deleted: fbc crashed (all backends) or, with -gen gcc, wrote
+  invalid C. Local types now live until the end of the module, and the C
+  backend declares them at toplevel.
+  Test: tests/generics/local-type-arg.bas,
+  tests/errors/generic-local-type-errors.bas.
+- 'Box( of L )' with a local L is one type however many times it is written;
+  each mention made a new one, and assigning between them was error 181.
+- typeof( ), sizeof( ) and len( ) of a call to a generic procedure give the
+  type of its result: 'typeof( N.H( d ) )' was error 335 and
+  'typeof( M( of short )( 1 ) )' compiled the procedure body as a TYPE body,
+  error 256. A generic procedure written where a type is expected is error 14.
+  Tests: tests/generics/typeof-generic-proc.bas,
+  tests/errors/generic-proc-as-type.bas.
+- 'F( arr() )' with a parameter that is not an array is error 58. fbc crashed
+  for a BYREF parameter, of an ordinary procedure as well as of a generic one,
+  and silently dropped the argument for a BYVAL one.
+  Test: tests/errors/array-arg-errors.bas.
+
 Version 1.20.2
 
 [fixed]

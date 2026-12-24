@@ -1,0 +1,6 @@
+=== in locul unui tip ===
+	error 14: Expected identifier, found 'M'
+	error 14: Expected identifier, found 'H'
+=== TYPEOF cere un apel intreg ===
+	error 1: Argument count mismatch, found ')'
+	error 1: Argument count mismatch, found ')'

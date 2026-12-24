@@ -1,0 +1,7 @@
+=== eroare in procedura ===
+	error 42: Variable not declared, nedeclarat
+=== eroare in corpul generic, pentru un tip local ===
+	error 18: Element not defined, lipsa
+  in instantiation of 'A2( of L )'
+  required from generic-local-type-errors.bas(N)
+=== gata ===

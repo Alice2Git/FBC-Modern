@@ -59,6 +59,63 @@ sub symbDelScope _
 
 end sub
 
+'' Mută tipurile declarate într-o procedură din tabela ei (și din scope-urile
+'' imbricate) în tabela globală, înainte ca simbolurile locale să fie șterse.
+''
+'' Un tip local folosit ca argument de tip -- 'M( of L )( q )', 'Box( of L )' --
+'' trăiește mai mult decât procedura lui: corpul procedurii generice și metodele
+'' tipului generic se compilează la următoarea instrucțiune de la nivel de modul,
+'' iar instanțierea rămâne în cache.  Până atunci L era deja șters, iar
+'' compilatorul citea memorie eliberată: segfault, sau nume fără sens în codul C.
+''
+'' Se mută toate tipurile, nu doar cele folosite ca argumente, fiindcă un argument
+'' le poate folosi pe celelalte prin câmpuri și prin parametrii unui pointer la
+'' procedură.  Numele nu mai e vizibil, simbolul iese din hash ca la ștergere.
+''
+'' De la coadă și mereu la începutul tabelei globale: se păstrează ordinea dintre
+'' ele, iar symbDelGlobalTb(), care șterge de la coadă, ajunge la ele după tot ce
+'' le folosește.
+sub symbKeepLocalTypes _
+	( _
+		byval tb as FBSYMBOLTB ptr _
+	)
+
+	dim as FBSYMBOL ptr s = tb->tail
+	while( s <> NULL )
+		dim as FBSYMBOL ptr prv = s->prev
+		dim as integer keep = FALSE
+
+		select case as const( symbGetClass( s ) )
+		case FB_SYMBCLASS_SCOPE
+			symbKeepLocalTypes( @s->scp.symtb )
+		case FB_SYMBCLASS_STRUCT, FB_SYMBCLASS_ENUM, FB_SYMBCLASS_FWDREF
+			keep = TRUE
+		case FB_SYMBCLASS_PROC
+			'' prototipul unui tip pointer la procedură
+			keep = symbGetIsFuncPtr( s )
+		end select
+
+		if( keep ) then
+			dim as FBSYMBOLTB ptr glob = @symbGetGlobalTb( )
+
+			symbDelFromHash( s )
+			symbFreeSymbol_UnlinkOnly( s )
+
+			s->symtb = glob
+			s->next = glob->head
+			if( glob->head <> NULL ) then
+				glob->head->prev = s
+			else
+				glob->tail = s
+			end if
+			glob->head = s
+		end if
+
+		s = prv
+	wend
+
+end sub
+
 '':::::
 sub symbDelScopeTb _
 	( _

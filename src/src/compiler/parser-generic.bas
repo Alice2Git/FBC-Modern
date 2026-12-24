@@ -126,10 +126,12 @@ end sub
 ''
 '' This settles deviation D1 the other way from the shipped precedent for array
 '' descriptor types (symbLookupInternallyMangledSubtype goes local when inside a
-'' scope).  The cost is that a type argument naming a procedure-local UDT now
-'' outlives that UDT's scope -- the hazard the FBARRAY comment in symb-var.bas
-'' warns about.  The trade is deliberate: descriptor types have no methods, so
-'' the local branch costs them nothing, while for generics it costs everything.
+'' scope).  The cost is that an instantiation outlives the scope of a
+'' procedure-local UDT it was given as a type argument -- the hazard the FBARRAY
+'' comment in symb-var.bas warns about.  The trade is deliberate: descriptor types
+'' have no methods, so the local branch costs them nothing, while for generics it
+'' costs everything.  Tipul local rămâne valid până la sfârșitul modulului: vezi
+'' symbKeepLocalTypes( ).
 ''
 '' Moving to the global namespace is right for where the instantiation is BUILT
 '' and wrong for what its body can SEE.  A generic declared inside a namespace
@@ -1161,9 +1163,8 @@ end function
 ''
 '' The prototypes are keyed by their mangled signature, so the cache key and
 '' the type's identity for overload resolution are unchanged; only its
-'' lifetime is.  A signature that names a procedure-LOCAL UDT keeps that UDT's
-'' own lifetime problem, as any type argument naming one does (see
-'' genEnterGlobalScope).
+'' lifetime is.  Un tip local numit în semnătură trăiește și el până la sfârșitul
+'' modulului (symbKeepLocalTypes).
 private sub hGlobalizeProcPtrArgs _
 	( _
 		argsubtype() as FBSYMBOL ptr, _

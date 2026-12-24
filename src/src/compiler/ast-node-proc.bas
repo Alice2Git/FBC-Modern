@@ -162,6 +162,7 @@ private sub hProcFlush _
 	end if
 
 	'' del symbols from hash and symbol tb's
+	symbKeepLocalTypes( @sym->proc.symtb )
 	symbDelSymbolTb( @sym->proc.symtb, FALSE )
 
 	''
@@ -807,6 +808,7 @@ function astProcEnd( byval callrtexit as integer ) as integer
 
 	'' errors.. remove everything from hash and symbol tb
 	else
+		symbKeepLocalTypes( @sym->proc.symtb )
 		symbDelSymbolTb( @sym->proc.symtb, FALSE )
 	end if
 

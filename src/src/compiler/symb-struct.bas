@@ -82,6 +82,7 @@ function symbStructBegin _
 
 	s->udt.align = align
 	s->udt.natalign = 1
+	s->udt.localid = 0
 	s->udt.bitpos = 0
 	s->udt.unpadlgt = 0
 	s->udt.retdtype = FB_DATATYPE_INVALID

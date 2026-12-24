@@ -1,0 +1,18 @@
+=== procedura generica ===
+	error 58: Type mismatch, at parameter 1 of __FBGENPROC()
+	error 58: Type mismatch, at parameter 1 (x) of __FBGENPROC()
+	error 58: Type mismatch, at parameter 1 (x) of __FBGENPROC()
+	error 58: Type mismatch, at parameter 1 (x) of __FBGENPROC()
+	error 58: Type mismatch, at parameter 1 of __FBGENPROC()
+=== un parametru tablou il ia, fara eroare ===
+=== procedura normala, BYREF ===
+	error 58: Type mismatch, at parameter 1 of R1()
+	error 58: Type mismatch, at parameter 1 of R1()
+	error 58: Type mismatch, at parameter 1 of R2()
+	error 58: Type mismatch, at parameter 1 of R3()
+	error 58: Type mismatch, at parameter 1 of R4()
+=== BYVAL, vararg, PRINT ===
+	error 58: Type mismatch, at parameter 1 of V1()
+	error 58: Type mismatch, at parameter 1 of V2()
+	error 58: Type mismatch, at parameter 2 of V3()
+	error 58: Type mismatch, at parameter 2

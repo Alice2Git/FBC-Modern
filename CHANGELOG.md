@@ -5,6 +5,27 @@ Versiunea FBC-Modern e în `src/src/compiler/fb.bi` (`FB_VER_MAJOR` / `FB_VER_MI
 Lista completă, în engleză, e în `src/changelog.txt`. Compilatoarele gata făcute din `toolchains/`
 arată versiunea cu care au fost reconstruite ultima dată.
 
+## 1.20.3 — 2026-12-24
+
+Reparat
+- Un TYPE sau ENUM declarat într-o procedură merge ca argument de tip al unui generic:
+  `M( q )`, `M( of L )( q )`, `Box( of L )`, `FB.Array( of L )`. Corpul generic se compilează după ce
+  procedura s-a terminat, când tipul local era deja șters: compilatorul cădea (segfault, pe orice
+  backend) sau, pe gcc, scria cod C invalid. Acum tipurile locale trăiesc până la sfârșitul
+  modulului, iar în codul C se declară la toplevel.
+- `Box( of L )` cu L local, scris de două ori în aceeași procedură, e același tip; înainte erau două
+  și `y = x` dădea error 181.
+- `typeof( N.H( d ) )` și `typeof( M( of short )( 1 ) )`, cu H și M proceduri generice, dau tipul
+  rezultatului (înainte error 335, respectiv error 256). La fel `sizeof` și `len`. O procedură generică
+  scrisă în locul unui tip, `dim r as M( of short )`, e error 14 la linia ei.
+- `F( arr() )` cu un parametru care nu e tablou e error 58. Compilatorul cădea la un parametru BYREF,
+  și la procedurile normale, nu doar la cele generice; la unul BYVAL argumentul dispărea fără niciun
+  mesaj.
+- Teste: `src/tests/generics/local-type-arg.bas`, `src/tests/generics/typeof-generic-proc.bas`,
+  `src/tests/errors/array-arg-errors.bas`, `src/tests/errors/generic-proc-as-type.bas`,
+  `src/tests/errors/generic-local-type-errors.bas`.
+- Compilatoarele din `toolchains/` nu au fost reconstruite, deci nu au încă reparațiile.
+
 ## 1.20.2 — 2026-12-24
 
 Reparat

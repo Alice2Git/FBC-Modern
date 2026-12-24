@@ -964,6 +964,16 @@ private function hCheckParam _
 
 	function = FALSE
 
+	'' 'arr()' numai la un parametru tablou.  NIDXARRAY are tipul elementului,
+	'' deci trecea de verificările de tip de mai jos: la BYREF compilatorul cădea
+	'' când îi lua adresa, iar la BYVAL argumentul nu mai era emis deloc.
+	if( astIsNIDXARRAY( n->l ) ) then
+		if( symbGetParamMode( param ) <> FB_PARAMMODE_BYDESC ) then
+			errReport( FB_ERRMSG_PARAMTYPEMISMATCHAT )
+			exit function
+		end if
+	end if
+
 	'' string concatenation is delayed for optimization reasons..
 	n->l = astUpdStrConcat( n->l )
 
