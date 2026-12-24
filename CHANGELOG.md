@@ -5,6 +5,17 @@ Versiunea FBC-Modern e în `src/src/compiler/fb.bi` (`FB_VER_MAJOR` / `FB_VER_MI
 Lista completă, în engleză, e în `src/changelog.txt`. Compilatoarele gata făcute din `toolchains/`
 arată versiunea cu care au fost reconstruite ultima dată.
 
+## 1.20.3 — 2026-12-24
+
+Reparat
+- `-gen gas64`: un store la un offset față de o adresă calculată putea scrie la altă adresă. Peephole-ul
+  care unește `lea r10, 0[r11]` cu `mov DWORD PTR 8[r10], x` lipea cele două deplasări ca text, deci
+  `8` și `0[r11]` deveneau `80[r11]`. Câmpul rămânea nescris, iar valoarea ajungea peste alte date
+  (segfault sau valori greșite). Se vedea mai ales la un constructor inlinat pentru un câmp imbricat,
+  de exemplu `FB.Optional( of T )` cu un `T` care are constructor, de aceea `-z no-inline` îl ascundea.
+- Test: `src/tests/optimizations/gas64_lea_disp.bas`.
+- Compilatoarele din `toolchains/` nu au fost reconstruite, deci nu au încă reparația.
+
 ## 1.20.2 — 2026-12-24
 
 Reparat

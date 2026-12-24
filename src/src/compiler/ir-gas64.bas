@@ -467,9 +467,20 @@ dim shared as integer listreg(any)
 '' ================== for optimization =========================================================
 ''see comment in reg_freeable about use of *<var ptr> for comparing string
 
+''adresa rezultată când "disp[reg]" e accesat după "lea reg, addr": prefix e textul dinaintea
+''lui "[" ("DWORD PTR 8", "-16", "QWORD PTR " sau gol), addr operandul lui lea.
+''Cele două deplasări se adună: "8" + "-112[rbp]" și "8" + "[r11+r10]" sunt deja corecte ca text,
+''dar "8" + "0[r11]" ar deveni deplasarea 80, iar "8" + "sym[rip+0]" un simbol inexistent.
+private function join_disp(byref prefix as string,byref addr as string) as string
+	if len(prefix) andalso right(prefix,1)<>" " andalso addr[0]<>asc("-") andalso addr[0]<>asc("[") then
+		return prefix+"+"+addr
+	end if
+	return prefix+addr
+end function
+
 private sub check_optim(byref code as string)
 
-	dim as string part1,part2,instruc,newcode
+	dim as string part1,part2,instruc,newcode,newpart1
 	static as string prevpart1,prevpart2,previnstruc
 	static as integer prevwpos,flag
 	dim as integer poschar1=any,poschar2=any,writepos=any
@@ -719,7 +730,8 @@ private sub check_optim(byref code as string)
 			''check register or immediate
 			if part2[0]=asc("r") Or part2[0]=asc("e") or (asc(Right(part2,1))>=48 and asc(right(part2,1))<=57) then
 				''OPTIMIZATION 4 lea
-				newcode=instruc+" "+mid(part1,1,instr(part1,"[")-1)+prevpart2+", "+part2
+				newpart1=join_disp(left(part1,instr(part1,"[")-1),prevpart2)
+				newcode=instruc+" "+newpart1+", "+part2
 				#ifdef __GAS64_DEBUG__
 					mid(ctx.proc_txt,prevwpos)="#04"
 					writepos=len(ctx.proc_txt)+len(code)+9
@@ -728,7 +740,7 @@ private sub check_optim(byref code as string)
 					*textptr=prevwpos-1 ''new length
 					code=newcode
 				#EndIf
-				prevpart1=mid(part1,1,instr(part1,"[")-1)+prevpart2
+				prevpart1=newpart1
 				prevpart2=part2
 				flag=KUSE_MOV
 				prevwpos=writepos
