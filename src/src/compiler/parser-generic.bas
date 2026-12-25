@@ -1690,6 +1690,12 @@ type FB_GENPARAMPAT
 end type
 
 '' Which type parameter does this name refer to?  -1 if none.
+''
+'' Bounded by paramcount, not by a NULL .next: the placeholders are ordinary
+'' members of the symbol table the generic was declared in, so the last one's
+'' .next is whatever symbol was added after it.  Walking on compared the name
+'' with every later global symbol -- 11 ms per header after the OpenGL headers
+'' -- and a match there gave an index past the last type parameter.
 private function hTypeParamIndex _
 	( _
 		byval gensym as FBSYMBOL ptr, _
@@ -1697,16 +1703,15 @@ private function hTypeParamIndex _
 	) as integer
 
 	dim as FBSYMBOL ptr prm = gensym->gen.paramhead
-	dim as integer i = 0
 	dim as string want = ucase( *text )
 
-	while( prm )
-		if( ucase( *symbGetName( prm ) ) = want ) then
+	for i as integer = 0 to gensym->gen.paramcount-1
+		'' symbol names are stored upper-cased
+		if( *symbGetName( prm ) = want ) then
 			return i
 		end if
 		prm = prm->next
-		i += 1
-	wend
+	next
 
 	function = -1
 end function

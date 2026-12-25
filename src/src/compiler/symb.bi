@@ -890,7 +890,7 @@ end type
 type FBS_GENERIC
 	kind            as FB_GENERICKIND
 	paramcount      as integer
-	paramhead       as FBSYMBOL_ ptr            '' type-parameter placeholder symbols, chained via .next
+	paramhead       as FBSYMBOL_ ptr            '' type-parameter placeholder symbols: paramcount of them via .next, NOT NULL-terminated
 	tokhead         as FB_GENTOK ptr            '' captured body, NULL until Phase 2 fills it
 	toktail         as FB_GENTOK ptr
 	instances       as THASH ptr                '' instantiation cache: canonical type-arg key -> FBSYMBOL ptr
