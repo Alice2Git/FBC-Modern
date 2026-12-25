@@ -386,6 +386,18 @@ Documentația pentru utilizator e în `attributes.txt`. Diferențe față de tex
 - Fără atribute (error 360): constructor, destructor, proprietate, operator, membru `static`, `const`, variabilă, namespace.
 - Codul `[deprecated]` poate folosi alt cod `[deprecated]` fără avertismente.
 
+Măsurat pe copii ale depozitelor, 2026-12-25:
+
+- **Nimic nu se schimbă în codul de azi.** 588 de surse din biblioteci și aplicații, compilate cu 1.20.13 și cu 1.20.14
+  (gas64), dau aceleași avertismente și același asm, octet cu octet. Timpul de compilare e același, în limita zgomotului.
+- **Ce prinde `[must_use]`.** Pus de probă pe toate cele 851 de metode și funcții cu `declare` care întorc `boolean`, scoate
+  172 de locuri unde rezultatul se pierde. Majoritatea sunt `Add` / `Put` / `Clear` din containere, unde e normal, deci
+  acolo atributul nu are ce căuta. Rămân 10 locuri de citit în aplicații:
+  `NPSEbmxViewer/ViewerSettings.bas:153` și `:171` (`LoadOrCreate`, `Save`), `ViewerCore.bas:200` și `:224` (`Task.Wait`);
+  `NPSSession.Run` în `NPSBom/gui/BomJobs.bas:29`, `PlateMarks/gui/GuiJobs.bas:29` și `NPSFbViewer/ViewerJobs.bas:43`;
+  `PlateMarks`: `gui/GuiJobs.bas:65`, `src/pm_check.bas:84`, `src/pm_nps.bas:845`.
+  Dacă sunt greșeli sau alegeri nu s-a verificat.
+
 ### Teste și condiția de trecere mai departe
 
 Fiecare etapă: `unit-tests`, `log-tests` și `warning-tests` fără eșecuri noi față de `tests/BASELINE.md`, pe gas64, gcc și
