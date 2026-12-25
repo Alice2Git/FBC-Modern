@@ -167,6 +167,7 @@ enum FB_SYMBSTATS
 	'' reuse - take care
 	FB_SYMBSTATS_PROCEMITTED  = FB_SYMBSTATS_UNIONFIELD  '' procs only
 	FB_SYMBSTATS_EXCLPARENT   = FB_SYMBSTATS_DONTINIT    '' procs only
+	FB_SYMBSTATS_SITETYPE     = FB_SYMBSTATS_DONTINIT    '' TYPEDEFs only: numele unui tip local văzut de un lambda (FB_SITETYPES)
 
 	FB_SYMBSTATS_ARGV = FB_SYMBSTATS_CANBECLONED  '' params/paramvars only: is it main()'s argv? (helping the C backend to emit a clang-compatible main() signature)
 end enum
@@ -357,9 +358,17 @@ type FBSYMCHAIN
 end type
 
 ''
+'' USING-urile cu care e deschis un namespace din lista celor deschise
+enum FB_NESTIMPORTS
+	FB_NESTIMPORTS_NONE                         '' niciunul (hInsertNested)
+	FB_NESTIMPORTS_ALL                          '' toate (symbNestBegin)
+	FB_NESTIMPORTS_DECL                         '' fără cele scrise într-o procedură (symb-lexscope.bas)
+end enum
+
 type FBHASHTB
 	owner           as FBSYMBOL_ ptr            '' back link
 	tb              as THASH
+	nestimports     as FB_NESTIMPORTS
 	prev            as FBHASHTB ptr             '' prev node in the current hash tbs lookup list
 	next            as FBHASHTB ptr             '' next  //
 end type
@@ -843,6 +852,37 @@ type FB_GENTOK
 	next            as FB_GENTOK ptr
 end type
 
+'' Tipurile locale vizibile în locul în care e scris un lambda.
+''
+'' Corpul lui se compilează la nivel de modul, după sfârșitul procedurii, când
+'' numele ei locale nu mai sunt în hash.  Lista ține câte un TYPEDEF global pentru
+'' fiecare, de la scope-ul exterior spre interior, plus ENUM-urile ale căror
+'' constante se văd fără prefix.  Vezi symbNewSiteTypes( ), symbEnterLexScope( ).
+type FB_SITETYPE
+	sym             as FBSYMBOL_ ptr            '' TYPEDEF-ul, sau ENUM-ul importat
+	prev            as FB_SITETYPE ptr
+	next            as FB_SITETYPE ptr
+end type
+
+type FB_SITETYPES
+	head            as FB_SITETYPE ptr
+	tail            as FB_SITETYPE ptr
+end type
+
+'' Locul în care e scris un corp reluat la nivel de modul: namespace-ul, cu tot
+'' cu cele care îl conțin, și contextul din jurul lui.  Vezi symb-lexscope.bas.
+type FB_LEXENV
+	ns              as FBSYMBOL_ ptr
+	parent          as FB_LEXENV ptr
+end type
+
+'' Ce era vizibil înainte de o reluare; de refăcut la sfârșitul ei.
+type FB_LEXSCOPE
+	lexenv          as FB_LEXENV ptr
+	sitetypes       as FB_SITETYPES ptr
+	undo            as any ptr                  '' FB_SCOPEUNDO
+end type
+
 '' A generic TYPE/UNION or procedure.  This is a template, not a type: it has
 '' no size, no fields and no layout, and referring to it without a type
 '' argument list is an error.  The body is retained as a captured token chain
@@ -857,11 +897,15 @@ type FBS_GENERIC
 	srcline         as integer                  '' where the generic itself was declared, for the
 	srcfile         as zstring ptr              '' "in instantiation of" chain
 
-	'' The namespace whose names the replayed bodies see, when it is not the
-	'' one the generic is declared in: a capturing lambda's closure generic is
-	'' declared in the global namespace, but its body was written wherever the
-	'' lambda was.  NULL = the declaring namespace (see genEnterGlobalScope).
-	lexns           as FBSYMBOL_ ptr
+	'' Where the bodies were written, when that is not the namespace the generic
+	'' is declared in: a capturing lambda's closure generic is declared in the
+	'' global namespace, but its body was written wherever the lambda was.
+	'' NULL = the declaring namespace (see genEnterGlobalScope).
+	lexenv          as FB_LEXENV ptr
+
+	'' La fel, tipurile locale din procedura în care e scris lambda-ul (vezi
+	'' FB_SITETYPES).  NULL la orice alt generic.
+	sitetypes       as FB_SITETYPES ptr
 end type
 
 ''
@@ -1017,16 +1061,10 @@ type SYMBCTX
 
 	fwdrefcnt       as integer
 
-	'' Non-zero while a generic body is being replayed at module level.
-	''
-	'' genEnterGlobalScope() moves the parse to module level in the global
-	'' namespace, but the instantiation SITE's still-live block-scope locals
-	'' stay in the global hash table and stay flagged LOCAL, so the
-	'' "search locals first" pass in hsymbLookupTypeNS() kept returning them
-	'' and they shadowed the generic's own type parameters -- a variable named
-	'' 't' anywhere in scope broke every 'of T' generic.  Counted rather than
-	'' boolean, because instantiations nest.
-	hidelocals      as integer
+	'' Unde e scris corpul reluat acum și tipurile locale pe care le vede, sau
+	'' NULL.  Vezi symbEnterLexScope( ).
+	lexenv          as FB_LEXENV ptr
+	sitetypes       as FB_SITETYPES ptr
 
 	def             as SYMB_DEF_CTX             '' #define context
 
@@ -1670,6 +1708,19 @@ declare sub symbKeepLocalTypes _
 		byval tb as FBSYMBOLTB ptr _
 	)
 
+declare function symbNewSiteTypes( ) as FB_SITETYPES ptr
+
+declare function symbNewLexEnv( ) as FB_LEXENV ptr
+
+declare sub symbEnterLexScope _
+	( _
+		byref ls as FB_LEXSCOPE, _
+		byval env_ as FB_LEXENV ptr, _
+		byval sitetypes as FB_SITETYPES ptr _
+	)
+
+declare sub symbLeaveLexScope( byref ls as FB_LEXSCOPE )
+
 declare sub symbDelScopeTb _
 	( _
 		byval scp as FBSYMBOL ptr _
@@ -1988,16 +2039,6 @@ declare function symbNamespaceImportEx _
 		byval to_ns as FBSYMBOL ptr _
 	) as integer
 
-declare sub symbNamespaceSearchPush _
-	( _
-		byval ns as FBSYMBOL ptr _
-	)
-
-declare sub symbNamespaceSearchPop _
-	( _
-		byval ns as FBSYMBOL ptr _
-	)
-
 declare sub symbNamespaceRemove _
 	( _
 		byval sym as FBSYMBOL ptr, _
@@ -2019,6 +2060,10 @@ declare sub symbNestEnd _
 	( _
 		byval remove_chain as integer = FALSE _
 	)
+
+declare function symbNestGetTop( ) as any ptr
+
+declare sub symbNestUnwind( byval top as any ptr )
 
 declare function symbCanDuplicate _
 	( _
@@ -2187,6 +2232,20 @@ declare sub symbHashListRemoveNamespace _
 		byval ns as FBSYMBOL ptr _
 	)
 
+declare sub symbHashListDetachNamespace _
+	( _
+		byval ns as FBSYMBOL ptr, _
+		byref head as FBSYMCHAIN ptr, _
+		byref tail as FBSYMCHAIN ptr _
+	)
+
+declare sub symbHashListAttachNamespace _
+	( _
+		byval ns as FBSYMBOL ptr, _
+		byval head as FBSYMCHAIN ptr, _
+		byval tail as FBSYMCHAIN ptr _
+	)
+
 declare function symbGetDefaultParamMode _
 	( _
 		byval dtype as integer, _
@@ -2245,6 +2304,7 @@ declare function symbCloneSimpleStruct( byval sym as FBSYMBOL ptr ) as FBSYMBOL 
 
 #macro symbHashTbInit( _hashtb, _owner, _nodes )
 	_hashtb.owner = _owner
+	_hashtb.nestimports = FB_NESTIMPORTS_NONE
 	_hashtb.prev = NULL
 	_hashtb.next = NULL
 	if( (_nodes) <> 0 ) then

@@ -98,7 +98,8 @@ sub symbInitSymbols static
 	''
 	symb.hashlist.head = NULL
 	symb.hashlist.tail = NULL
-	symb.hidelocals = 0
+	symb.lexenv = NULL
+	symb.sitetypes = NULL
 
 	symbHashListAdd( symb.hashtb )
 
@@ -247,6 +248,21 @@ end sub
 '' add
 ''::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
 
+'' Tipurile locale făcute vizibile într-un lambda (FB_SITETYPES) nu ocupă numele:
+'' corpul e altă procedură și își poate declara propriul tip cu același nume.
+private function hSkipSiteTypes( byval sym as FBSYMBOL ptr ) as FBSYMBOL ptr
+	while( sym <> NULL )
+		if( sym->class <> FB_SYMBCLASS_TYPEDEF ) then
+			exit while
+		end if
+		if( (sym->stats and FB_SYMBSTATS_SITETYPE) = 0 ) then
+			exit while
+		end if
+		sym = sym->hash.next
+	wend
+	function = sym
+end function
+
 '':::::
 function symbCanDuplicate _
 	( _
@@ -255,6 +271,11 @@ function symbCanDuplicate _
 	) as integer
 
 	function = FALSE
+
+	head_sym = hSkipSiteTypes( head_sym )
+	if( head_sym = NULL ) then
+		return TRUE
+	end if
 
 	select case as const s->class
 	'' adding a define, keyword, namespace, class or field?
@@ -284,7 +305,7 @@ function symbCanDuplicate _
 				exit function
 			end select
 
-			head_sym = head_sym->hash.next
+			head_sym = hSkipSiteTypes( head_sym->hash.next )
 		loop while( head_sym <> NULL )
 
 	'' forward ref?
@@ -306,7 +327,7 @@ function symbCanDuplicate _
 				end if
 			end select
 
-			head_sym = head_sym->hash.next
+			head_sym = hSkipSiteTypes( head_sym->hash.next )
 		loop while( head_sym <> NULL )
 
 	'' constant or proc?
@@ -359,7 +380,7 @@ function symbCanDuplicate _
 				exit function
 			end select
 
-			head_sym = head_sym->hash.next
+			head_sym = hSkipSiteTypes( head_sym->hash.next )
 		loop while( head_sym <> NULL )
 
 	'' variable?
@@ -444,7 +465,7 @@ function symbCanDuplicate _
 				exit function
 			end select
 
-			head_sym = head_sym->hash.next
+			head_sym = hSkipSiteTypes( head_sym->hash.next )
 		loop while( head_sym <> NULL )
 
 	'' label?
@@ -466,7 +487,7 @@ function symbCanDuplicate _
 				end if
 			end select
 
-			head_sym = head_sym->hash.next
+			head_sym = hSkipSiteTypes( head_sym->hash.next )
 		loop while( head_sym <> NULL )
 
 	'' param?
@@ -492,7 +513,7 @@ function symbCanDuplicate _
 
 			end select
 
-			head_sym = head_sym->hash.next
+			head_sym = hSkipSiteTypes( head_sym->hash.next )
 		loop while( head_sym <> NULL )
 
 	end select
@@ -878,6 +899,97 @@ sub symbHashListRemoveNamespace _
 
 end sub
 
+'' Ca symbHashListRemoveNamespace, dar nodurile rămân: un token deja citit poate
+'' ține unul dintre ele.  Lista întoarsă e pentru symbHashListAttachNamespace.
+sub symbHashListDetachNamespace _
+	( _
+		byval ns as FBSYMBOL ptr, _
+		byref head as FBSYMCHAIN ptr, _
+		byref tail as FBSYMCHAIN ptr _
+	)
+
+	dim as FBSYMCHAIN ptr chain_ = symbGetCompExt( ns )->impsym_head
+
+	head = chain_
+	tail = symbGetCompExt( ns )->impsym_tail
+
+	do until( chain_ = NULL )
+		dim as FBSYMCHAIN ptr prv = chain_->prev, nxt = chain_->next
+
+		if( nxt <> NULL ) then
+			nxt->prev = prv
+		end if
+
+		if( prv <> NULL ) then
+			prv->next = nxt
+		elseif( nxt <> NULL ) then
+			chain_->item->data = nxt
+		else
+			hashDel( @symb.imphashtb, chain_->item, chain_->sym->hash.index )
+		end if
+
+		chain_ = chain_->imp_next
+	loop
+
+	symbGetCompExt( ns )->impsym_head = NULL
+	symbGetCompExt( ns )->impsym_tail = NULL
+
+end sub
+
+'' Leagă nodurile la loc.  Fiecare își știe vecinul dinainte (chain_->prev), deci
+'' ce s-a adăugat sau s-a scos între timp trebuie întâi desfăcut.
+''
+'' Ordinea dintre nodurile aceluiași namespace nu contează: fiecare are alt nume.
+sub symbHashListAttachNamespace _
+	( _
+		byval ns as FBSYMBOL ptr, _
+		byval head as FBSYMCHAIN ptr, _
+		byval tail as FBSYMCHAIN ptr _
+	)
+
+	dim as FBSYMCHAIN ptr chain_ = head
+
+	if( head = NULL ) then
+		exit sub
+	end if
+
+	assert( symbGetCompExt( ns )->impsym_head = NULL )
+
+	do until( chain_ = NULL )
+		dim as FBSYMCHAIN ptr prv = chain_->prev, nxt = any
+
+		if( prv <> NULL ) then
+			chain_->item = prv->item
+			nxt = prv->next
+			prv->next = chain_
+		else
+			nxt = hashLookupEx( @symb.imphashtb, _
+			                    chain_->sym->id.name, _
+			                    chain_->sym->hash.index )
+			if( nxt <> NULL ) then
+				chain_->item = nxt->item
+				chain_->item->data = chain_
+			else
+				chain_->item = hashAdd( @symb.imphashtb, _
+				                        chain_->sym->id.name, _
+				                        chain_, _
+				                        chain_->sym->hash.index )
+			end if
+		end if
+
+		chain_->next = nxt
+		if( nxt <> NULL ) then
+			nxt->prev = chain_
+		end if
+
+		chain_ = chain_->imp_next
+	loop
+
+	symbGetCompExt( ns )->impsym_head = head
+	symbGetCompExt( ns )->impsym_tail = tail
+
+end sub
+
 private function chainpoolNext() as FBSYMCHAIN ptr
 	symb.chainpoolhead += 1
 	if (symb.chainpoolhead >= CHAINPOOL_SIZE) then
@@ -1113,33 +1225,22 @@ private function hsymbLookupTypeNS _
 	'' Search locals - if we are in a procedure, and the symbol can be found
 	'' directly, return the first one on the top of the stack
 	''
-	'' Skipped entirely while a generic body is being replayed.  The replay runs
-	'' at module level in the global namespace, but the INSTANTIATION SITE's
-	'' block-scope locals are still live, still in the global hash table and
-	'' still flagged LOCAL, so this pass returned them ahead of the generic's own
-	'' type parameters: a local named 't' made every 'of T' generic fail with
-	'' 'error 14: Expected identifier, found T'.
-	''
-	'' Set only around replays that parse DECLARATIONS, which have no locals of
-	'' their own to lose.  A generic member BODY is replayed with it clear, so
-	'' its own locals and parameters still shadow its fields exactly as an
-	'' ordinary method's do.
-	if( symb.hidelocals = 0 ) then
-		hashtb = symb.hashlist.tail
-		do
-			sym = hashLookupEx( @hashtb->tb, id, index )
-			while( sym )
-				if( symbIsLocal( sym ) ) then
-					'' but only if it's not main scoped local
-					if( symbGetScope( sym ) > FB_MAINSCOPE ) then
-						return symbNewChainpool( sym )
-					end if
+	'' While a generic body is being replayed these are the body's own locals:
+	'' the instantiation site's are out of the hash (symbEnterLexScope).
+	hashtb = symb.hashlist.tail
+	do
+		sym = hashLookupEx( @hashtb->tb, id, index )
+		while( sym )
+			if( symbIsLocal( sym ) ) then
+				'' but only if it's not main scoped local
+				if( symbGetScope( sym ) > FB_MAINSCOPE ) then
+					return symbNewChainpool( sym )
 				end if
-				sym = sym->hash.next
-			wend
-			hashtb = hashtb->prev
-		loop while( hashtb <> NULL )
-	end if
+			end if
+			sym = sym->hash.next
+		wend
+		hashtb = hashtb->prev
+	loop while( hashtb <> NULL )
 
 	'' Search symbols in the UDT's namespace
 	ns = symbGetCurrentNamespc( )

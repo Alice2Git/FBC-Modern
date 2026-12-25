@@ -116,6 +116,143 @@ sub symbKeepLocalTypes _
 
 end sub
 
+'' ---- tipurile locale văzute de un lambda ----
+
+private sub hAddSiteType _
+	( _
+		byref list as FB_SITETYPES ptr, _
+		byval sym as FBSYMBOL ptr _
+	)
+
+	if( list = NULL ) then
+		list = xcallocate( sizeof( FB_SITETYPES ) )
+	end if
+
+	dim as FB_SITETYPE ptr n = xcallocate( sizeof( FB_SITETYPE ) )
+	n->sym = sym
+	n->prev = list->tail
+	if( list->tail <> NULL ) then
+		list->tail->next = n
+	else
+		list->head = n
+	end if
+	list->tail = n
+
+end sub
+
+'' Un TYPEDEF global cu numele dat, care nu e încă în hash.
+''
+'' Un nume nou, nu simbolul local: hash.tb al simbolului spune și namespace-ul lui
+'' (symbGetNamespace), deci mutat în alt hash s-ar numi altfel în codul generat.
+private sub hAddSiteTypedef _
+	( _
+		byref list as FB_SITETYPES ptr, _
+		byval id as const zstring ptr, _
+		byval dtype as integer, _
+		byval subtype as FBSYMBOL ptr, _
+		byval src as FBSYMBOL ptr _
+	)
+
+	dim as FBSYMBOL ptr glob = @symbGetGlobalNamespc( )
+	dim as FBSYMBOL ptr t = symbNewSymbol( FB_SYMBOPT_NONE, NULL, _
+	                                       @symbGetGlobalTb( ), _
+	                                       @symbGetCompHashTb( glob ), _
+	                                       FB_SYMBCLASS_TYPEDEF, id, NULL, _
+	                                       dtype, subtype, _
+	                                       FB_SYMBATTRIB_NONE, FB_PROCATTRIB_NONE )
+	t->scope = FB_MAINSCOPE
+	t->hash.index = hashHash( t->id.name )
+	t->stats or= FB_SYMBSTATS_SITETYPE
+
+	'' un alias: 'zstring * 8' nu se vede în dtype
+	if( symbGetClass( src ) = FB_SYMBCLASS_TYPEDEF ) then
+		t->lgt = src->lgt
+		t->stats or= src->stats and FB_SYMBSTATS_FIXLENSTR
+	end if
+
+	hAddSiteType( list, t )
+
+end sub
+
+'' Tipurile dintr-o tabelă locală și, înaintea lor, din cele care o conțin.
+private sub hAddSiteTypesFromTb _
+	( _
+		byref list as FB_SITETYPES ptr, _
+		byval tb as FBSYMBOLTB ptr _
+	)
+
+	dim as FBSYMBOL ptr owner = tb->owner
+	if( owner = NULL ) then
+		exit sub
+	end if
+
+	select case( symbGetClass( owner ) )
+	case FB_SYMBCLASS_SCOPE
+		hAddSiteTypesFromTb( list, owner->symtb )
+	case FB_SYMBCLASS_PROC
+	case else
+		exit sub
+	end select
+
+	dim as FBSYMBOL ptr s = tb->head
+	while( s <> NULL )
+		select case as const( symbGetClass( s ) )
+		case FB_SYMBCLASS_STRUCT
+			'' fără tipurile interne, care nu sunt în hash
+			if( s->hash.item <> NULL ) then
+				hAddSiteTypedef( list, symbGetName( s ), FB_DATATYPE_STRUCT, s, s )
+			end if
+
+		case FB_SYMBCLASS_ENUM
+			if( s->hash.item <> NULL ) then
+				hAddSiteTypedef( list, symbGetName( s ), FB_DATATYPE_ENUM, s, s )
+			end if
+
+		case FB_SYMBCLASS_TYPEDEF
+			if( s->hash.item <> NULL ) then
+				hAddSiteTypedef( list, symbGetName( s ), symbGetFullType( s ), symbGetSubtype( s ), s )
+			end if
+
+		case FB_SYMBCLASS_NSIMPORT
+			'' constantele unui ENUM care nu e EXPLICIT
+			dim as FBSYMBOL ptr ns = symbGetImportNamespc( s )
+			if( ns <> NULL ) then
+				if( symbIsEnum( ns ) ) then
+					hAddSiteType( list, ns )
+				end if
+			end if
+		end select
+
+		s = s->next
+	wend
+
+end sub
+
+'' Tipurile locale vizibile acum, sau NULL dacă nu e niciunul.
+''
+'' Un lambda scris în corpul altuia le vede și pe cele văzute de acesta: ele vin
+'' primele, ca un tip declarat în corp să le ascundă.
+function symbNewSiteTypes( ) as FB_SITETYPES ptr
+	dim as FB_SITETYPES ptr list = NULL
+
+	if( symb.sitetypes <> NULL ) then
+		dim as FB_SITETYPE ptr n = symb.sitetypes->head
+		while( n <> NULL )
+			if( symbIsEnum( n->sym ) ) then
+				hAddSiteType( list, n->sym )
+			else
+				hAddSiteTypedef( list, symbGetName( n->sym ), _
+				                 symbGetFullType( n->sym ), symbGetSubtype( n->sym ), n->sym )
+			end if
+			n = n->next
+		wend
+	end if
+
+	hAddSiteTypesFromTb( list, symbGetCurrentSymTb( ) )
+
+	function = list
+end function
+
 '':::::
 sub symbDelScopeTb _
 	( _
