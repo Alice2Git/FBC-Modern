@@ -1,3 +1,18 @@
+Version 1.20.11
+
+[fixed]
+- A type alias works in the body of a generic TYPE or UNION: 'type Elem as T'.
+  It was taken for the start of a nested TYPE and gave error 338, 'Unbalanced
+  block in generic body'.
+- Instantiations driven from one another's bodies go as deep as documented, up
+  to -maxinstdepth (64 by default). At 17 the compiler crashed, and a chain
+  going through method parameters stopped after 8 with error 27. The lexer's
+  context stack now grows on demand.
+- A generic instantiated in a file included 15 levels deep no longer gives
+  error 27.
+  Tests: tests/generics/type-alias-in-body.bas,
+  tests/generics/deep-instantiation.bas.
+
 Version 1.20.9
 
 [fixed]

@@ -73,9 +73,8 @@ sub symbInitSymbols static
 	'' symbol id string pool
 	poolInit( @symb.namepool, FB_INITSYMBOLNODES \ 8, FB_MAXNAMELEN\8+1, FB_MAXNAMELEN+1 )
 
-	symb.chainpoolhead = 0
-	symb.chainpoolcur = @symb.chainpool(0)
-	symb.chainpooldepth = 0
+	symb.chainpool.head = 0
+	symb.chainpoolcur = @symb.chainpool
 
 	'' namespace extension's list
 	listInit( @symb.nsextlist, FB_INITSYMBOLNODES \ 16, len( FBNAMESPC_EXT ), LIST_FLAGS_CLEAR )
@@ -232,12 +231,14 @@ sub symbEnd
 
 	listEnd( @symb.symlist )
 
-	for i as integer = 0 to FB_MAXINCRECLEVEL
-		deallocate( symb.chainpoolspare(i) )
-		symb.chainpoolspare(i) = NULL
-	next
-	symb.chainpoolcur = @symb.chainpool(0)
-	symb.chainpooldepth = 0
+	dim as FB_CHAINPOOL ptr pool = symb.chainpool.nxt
+	while( pool )
+		dim as FB_CHAINPOOL ptr nxt = pool->nxt
+		deallocate( pool )
+		pool = nxt
+	wend
+	symb.chainpool.nxt = NULL
+	symb.chainpoolcur = @symb.chainpool
 
 	''
 	symb.inited = FALSE
@@ -991,11 +992,12 @@ sub symbHashListAttachNamespace _
 end sub
 
 private function chainpoolNext() as FBSYMCHAIN ptr
-	symb.chainpoolhead += 1
-	if (symb.chainpoolhead >= CHAINPOOL_SIZE) then
-		symb.chainpoolhead = 0
+	dim as FB_CHAINPOOL ptr pool = symb.chainpoolcur
+	pool->head += 1
+	if (pool->head >= CHAINPOOL_SIZE) then
+		pool->head = 0
 	end if
-	return @symb.chainpoolcur[symb.chainpoolhead]
+	return @pool->tb(pool->head)
 end function
 
 '' A lookup result lives in a ring buffer: it stays valid for the next
@@ -1011,39 +1013,22 @@ end function
 '' member of xMap: "Type mismatch, at parameter 1 (k) of Arata()".
 ''
 '' So each replay allocates from a ring of its own, and the interrupted parse
-'' finds its chains untouched afterwards.  Replays nest no deeper than the
-'' lexer context stack; past that the ring is shared, as it always was.
+'' finds its chains untouched afterwards.
 sub symbChainpoolPush( )
-	dim as integer d = symb.chainpooldepth
+	dim as FB_CHAINPOOL ptr pool = symb.chainpoolcur
 
-	symb.chainpooldepth += 1
-
-	if( d > FB_MAXINCRECLEVEL ) then
-		exit sub
+	if( pool->nxt = NULL ) then
+		pool->nxt = xcallocate( sizeof( FB_CHAINPOOL ) )
+		pool->nxt->prev = pool
 	end if
 
-	if( symb.chainpoolspare(d) = NULL ) then
-		symb.chainpoolspare(d) = xcallocate( CHAINPOOL_SIZE * sizeof( FBSYMCHAIN ) )
-	end if
-
-	symb.chainpoolsavedcur(d) = symb.chainpoolcur
-	symb.chainpoolsavedhead(d) = symb.chainpoolhead
-
-	symb.chainpoolcur = symb.chainpoolspare(d)
-	symb.chainpoolhead = 0
+	symb.chainpoolcur = pool->nxt
+	symb.chainpoolcur->head = 0
 end sub
 
 sub symbChainpoolPop( )
-	assert( symb.chainpooldepth > 0 )
-	symb.chainpooldepth -= 1
-
-	dim as integer d = symb.chainpooldepth
-	if( d > FB_MAXINCRECLEVEL ) then
-		exit sub
-	end if
-
-	symb.chainpoolcur = symb.chainpoolsavedcur(d)
-	symb.chainpoolhead = symb.chainpoolsavedhead(d)
+	assert( symb.chainpoolcur->prev <> NULL )
+	symb.chainpoolcur = symb.chainpoolcur->prev
 end sub
 
 '':::::

@@ -213,6 +213,12 @@ type PARSERCTX
 	'' inner declaration used to silently rename the outer one.  Saved and
 	'' restored by genSaveState/genRestoreState like the rest of parser state.
 	procheaderid    as zstring * FB_MAXNAMELEN+1
+
+	'' Procedure pointer types open around the parameter hParamDecl() is at:
+	'' 'p as sub( q as sub( ... ) )'.  Saved like the above and restarted at 0
+	'' by a replay: a parameter whose type instantiates a generic is not a level
+	'' of nesting for the parameters in that generic's body.
+	paramreclevel   as integer
 end type
 
 '' cSymbolType flags
@@ -1205,6 +1211,7 @@ type FB_PARSERSTATE
 	'' itself never existed -- the body then failed with 'error 158: Declaration
 	'' outside the original namespace or class'.
 	procheaderid    as zstring * FB_MAXNAMELEN+1
+	paramreclevel   as integer
 
 	'' ast
 	astproc         as ASTNODE ptr
@@ -1258,13 +1265,13 @@ declare function lambdaOpensHere _
 		byval flags as integer _
 	) as integer
 
-declare function genReplayBegin _
+declare sub genReplayBegin _
 	( _
 		byref st as FB_PARSERSTATE, _
 		byref text as string, _
 		byval linenum as integer, _
 		byval srcfile as zstring ptr _
-	) as integer
+	)
 
 declare sub genReplayEnd( byref st as FB_PARSERSTATE )
 declare function genReplayUnwinding( ) as integer

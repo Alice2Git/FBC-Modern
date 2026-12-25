@@ -1025,6 +1025,14 @@ end type
 
 const CHAINPOOL_SIZE = 1 shl 12
 
+'' A ring of lookup results, see symbChainpoolPush
+type FB_CHAINPOOL
+	prev                as FB_CHAINPOOL ptr     '' the interrupted parse's
+	nxt                 as FB_CHAINPOOL ptr     '' for a replay inside, NULL if never needed
+	head                as integer
+	tb(0 to (CHAINPOOL_SIZE - 1)) as FBSYMCHAIN
+end type
+
 type SYMBCTX
 	inited          as integer
 
@@ -1032,16 +1040,11 @@ type SYMBCTX
 	hashlist        as FBHASHTBLIST
 
 	'' FBSYMCHAIN's are allocated from this buffer
-	chainpool(0 to (CHAINPOOL_SIZE - 1)) as FBSYMCHAIN
-	chainpoolhead       as integer
+	chainpool           as FB_CHAINPOOL
 
 	'' ...or, during a generic or lambda replay, from a pool of the replay's
-	'' own (see symbChainpoolPush).  chainpoolcur is @chainpool(0) otherwise.
-	chainpoolcur        as FBSYMCHAIN ptr
-	chainpooldepth      as integer
-	chainpoolspare(0 to FB_MAXINCRECLEVEL) as FBSYMCHAIN ptr
-	chainpoolsavedcur(0 to FB_MAXINCRECLEVEL) as FBSYMCHAIN ptr
-	chainpoolsavedhead(0 to FB_MAXINCRECLEVEL) as integer
+	'' own (see symbChainpoolPush).  chainpoolcur is @chainpool otherwise.
+	chainpoolcur        as FB_CHAINPOOL ptr
 
 	globnspc        as FBSYMBOL                 '' global namespace
 

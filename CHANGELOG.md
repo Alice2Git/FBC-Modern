@@ -5,6 +5,18 @@ Versiunea FBC-Modern e în `src/src/compiler/fb.bi` (`FB_VER_MAJOR` / `FB_VER_MI
 Lista completă, în engleză, e în `src/changelog.txt`. Compilatoarele gata făcute din `toolchains/`
 arată versiunea cu care au fost reconstruite ultima dată.
 
+## 1.20.11 — 2026-12-25
+
+Reparat
+- Un alias de tip merge în corpul unui TYPE sau UNION generic: `type Elem as T`. Înainte era luat drept
+  începutul unui TYPE imbricat și dădea error 338, „Unbalanced block in generic body”.
+- Instanțierile pornite una din corpul celeilalte merg până la limita documentată, `-maxinstdepth`
+  (implicit 64). La 17 compilatorul cădea cu segfault, iar când lanțul trecea prin parametrii metodelor
+  se oprea după 8, cu error 27. Stiva de contexte a lexerului crește acum la cerere.
+- Un generic instanțiat dintr-un fișier inclus prin 15 niveluri de `#include` nu mai dă error 27.
+- Teste: `src/tests/generics/type-alias-in-body.bas`, `src/tests/generics/deep-instantiation.bas`.
+- Compilatoarele din `toolchains/` nu au fost reconstruite.
+
 ## 1.20.9 — 2026-12-25
 
 Reparat
