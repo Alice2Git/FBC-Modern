@@ -248,6 +248,12 @@ private function hDefLang_cb() as string static
 	function = fbGetLangName( env.clopt.lang )
 end function
 
+'' Ce atribute '[...]' și ce reflection știe compilatorul; crește cu fiecare
+'' etapă din docs/attributes/design.md. 0 = nu se pot folosi aici.
+private function hDefAttributes_cb() as string static
+	function = iif( env.clopt.lang = FB_LANG_FB, "1", "0" )
+end function
+
 private function hDefBackend_cb() as string static
 	function = fbGetBackendName( env.clopt.backend )
 end function
@@ -1476,6 +1482,7 @@ dim shared defTb(0 to ...) as SYMBDEF => _
 	(@"__FB_ERR__"            , NULL          , 0                  , @hDefErr_cb        ), _
 	(@"__FB_LANG__"           , NULL          , FB_DEFINE_FLAGS_STR, @hDefLang_cb       ), _
 	(@"__FB_BACKEND__"        , NULL          , FB_DEFINE_FLAGS_STR, @hDefBackend_cb    ), _
+	(@"__FB_ATTRIBUTES__"     , NULL          , 0                  , @hDefAttributes_cb ), _
 	(@"__FB_FPU__"            , NULL          , FB_DEFINE_FLAGS_STR, @hDefFpu_cb        ), _
 	(@"__FB_FPMODE__"         , NULL          , FB_DEFINE_FLAGS_STR, @hDefFpmode_cb     ), _
 	(@"__FB_GCC__"            , NULL          , 0                  , @hDefGcc_cb        ), _

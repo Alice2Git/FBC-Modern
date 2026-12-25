@@ -44,7 +44,8 @@ end sub
 private sub hTypeProtoDecl _
 	( _
 		byval parent as FBSYMBOL ptr, _
-		byval attrib as FB_SYMBATTRIB _
+		byval attrib as FB_SYMBATTRIB, _
+		byval attribs as FB_ATTRIB ptr _
 	)
 
 	dim as integer is_nested = any, tk = any
@@ -91,8 +92,9 @@ private sub hTypeProtoDecl _
 
 		lexSkipToken( LEXCHECK_POST_SUFFIX )
 
-		cProcHeader( attrib, pattrib, is_nested, _
-		             FB_PROCOPT_ISPROTO or FB_PROCOPT_HASPARENT, tk )
+		cApplyProcAttribs( cProcHeader( attrib, pattrib, is_nested, _
+		                                FB_PROCOPT_ISPROTO or FB_PROCOPT_HASPARENT, tk ), _
+		                   attribs, tk )
 
 	case else
 		errReport( FB_ERRMSG_SYNTAXERROR )
@@ -106,7 +108,8 @@ private sub hTypeEnumDecl _
 	( _
 		byval parent as FBSYMBOL ptr, _
 		byval tk as integer, _
-		byval attrib as integer _
+		byval attrib as integer, _
+		byval attribs as FB_ATTRIB ptr _
 	)
 
 	'' anon?
@@ -120,9 +123,10 @@ private sub hTypeEnumDecl _
 	hBeginNesting( parent )
 
 	if( tk = FB_TK_CONST ) then
+		cDisallowAttribs( attribs )
 		cConstDecl( attrib )
 	else
-		cEnumDecl( attrib )
+		cEnumDecl( attrib, attribs )
 	end if
 
 end sub
@@ -405,7 +409,8 @@ private function hAddAndInitField _
 		byval subtype as FBSYMBOL ptr, _
 		byval lgt as longint, _
 		byval bits as integer, _
-		byval attrib as FB_SYMBATTRIB _
+		byval attrib as FB_SYMBATTRIB, _
+		byval attribs as FB_ATTRIB ptr _
 	) as integer
 
 	dim as FBSYMBOL ptr sym = any
@@ -448,6 +453,8 @@ private function hAddAndInitField _
 		errReportEx( FB_ERRMSG_DUPDEFINITION, id )
 		exit function
 	end if
+
+	cApplyAttribs( sym, attribs, FB_ATTRIBTARGET_FIELD )
 
 	if( attrib and FB_SYMBATTRIB_DYNAMIC ) then
 		hComplainAboutConstDynamicArray( sym )
@@ -507,7 +514,8 @@ private sub hTypeMultElementDecl _
 	( _
 		byval token as integer, _
 		byval parent as FBSYMBOL ptr, _
-		byval attrib as FB_SYMBATTRIB _
+		byval attrib as FB_SYMBATTRIB, _
+		byval attribs as FB_ATTRIB ptr _
 	)
 
 	'' Not STATIC: the type or an expression read below can instantiate a
@@ -534,7 +542,7 @@ private sub hTypeMultElementDecl _
 
 		'' symbAddField()
 		'' ['=' InitializerExpression]
-		hAddAndInitField( parent, @id, dims, dTB(), boundstypeini, dtype, subtype, lgt, bits, fieldattrib )
+		hAddAndInitField( parent, @id, dims, dTB(), boundstypeini, dtype, subtype, lgt, bits, fieldattrib, attribs )
 
 		'' ','?
 	loop while( hMatch( CHAR_COMMA ) )
@@ -549,7 +557,8 @@ private sub hTypeElementDecl _
 	( _
 		byval token as integer, _
 		byval parent as FBSYMBOL ptr, _
-		byval attrib as FB_SYMBATTRIB _
+		byval attrib as FB_SYMBATTRIB, _
+		byval attribs as FB_ATTRIB ptr _
 	)
 
 	'' Not STATIC: the type or an expression read below can instantiate a
@@ -577,14 +586,15 @@ private sub hTypeElementDecl _
 
 	'' symbAddField()
 	'' ['=' InitializerExpression]
-	hAddAndInitField( parent, @id, dims, dTB(), boundstypeini, dtype, subtype, lgt, bits, attrib )
+	hAddAndInitField( parent, @id, dims, dTB(), boundstypeini, dtype, subtype, lgt, bits, attrib, attribs )
 end sub
 
 private sub hFieldDeclWithExplicitDim _
 	( _
 		byval token as integer, _
 		byval s as FBSYMBOL ptr, _
-		byval attrib as integer _
+		byval attrib as integer, _
+		byval attribs as FB_ATTRIB ptr _
 	)
 
 	'' DIM|REDIM
@@ -592,9 +602,9 @@ private sub hFieldDeclWithExplicitDim _
 
 	'' multi-decl?
 	if( lexGetToken( ) = FB_TK_AS ) then
-		hTypeMultElementDecl( token, s, attrib )
+		hTypeMultElementDecl( token, s, attrib, attribs )
 	else
-		hTypeElementDecl( token, s, attrib )
+		hTypeElementDecl( token, s, attrib, attribs )
 	end if
 
 end sub
@@ -761,17 +771,28 @@ end function
 ''     |  ElementDecl
 ''     |  AS AsElementDecl )+ .
 ''
+'' Fiecare element poate avea o listă de atribute înainte.
+''
 private sub hTypeBody( byval s as FBSYMBOL ptr )
 	dim as integer isunion = any
 	dim as FB_SYMBATTRIB attrib = any
 	dim as FBSYMBOL ptr inner = any
+	dim as FB_ATTRIB ptr attribs = any
 
 	attrib = FB_SYMBATTRIB_NONE  '' Used to hold visibility attributes
 
 	do
+		'' AttribList?
+		attribs = NULL
+		if( cIsAttribList( ) ) then
+			attribs = cAttribList( )
+			cEnterAttribDecl( attribs )
+		end if
+
 		select case as const lexGetToken( )
 		'' visibility?
 		case FB_TK_PRIVATE, FB_TK_PUBLIC, FB_TK_PROTECTED
+			cDisallowAttribs( attribs )
 			if( symbGetUDTIsUnion( s ) ) then
 				errReport( FB_ERRMSG_SYNTAXERROR )
 			end if
@@ -805,6 +826,8 @@ private sub hTypeBody( byval s as FBSYMBOL ptr )
 
 		'' EOF?
 		case FB_TK_EOF
+			cDisallowAttribs( attribs )
+			cLeaveAttribDecl( attribs )
 			exit do
 
 		'' END?
@@ -812,10 +835,12 @@ private sub hTypeBody( byval s as FBSYMBOL ptr )
 			'' isn't it a field called "end"?
 			select case lexGetLookAhead( 1 )
 			case FB_TK_AS, CHAR_LPRNT, FB_TK_STMTSEP
-				hTypeElementDecl( FB_TK_DIM, s, attrib )
+				hTypeElementDecl( FB_TK_DIM, s, attrib, attribs )
 
 			'' it's not a field, exit
 			case else
+				cDisallowAttribs( attribs )
+				cLeaveAttribDecl( attribs )
 				exit do
 
 			end select
@@ -828,6 +853,8 @@ private sub hTypeBody( byval s as FBSYMBOL ptr )
 			     FB_TK_FIELD
 
 decl_inner:
+				cDisallowAttribs( attribs )
+
 				'' it's an anonymous inner UDT
 				isunion = lexGetToken( ) = FB_TK_UNION
 				if( symbGetUDTIsUnion( s ) = isunion ) then
@@ -871,26 +898,26 @@ decl_inner:
 				end if
 
 				'' bitfield..
-				hTypeElementDecl( FB_TK_DIM, s, attrib )
+				hTypeElementDecl( FB_TK_DIM, s, attrib, attribs )
 
 			'' it's a field, parse it, 'AS' is a reserved word
 			'' so it's probably OK we don't allow 'TYPE AS' to start
 			'' an inner type declaration and instead expect this is
 			'' going to be 'TYPE AS <datatype>'
 			case FB_TK_AS
-				hTypeElementDecl( FB_TK_DIM, s, attrib )
+				hTypeElementDecl( FB_TK_DIM, s, attrib, attribs )
 
 			'' Otherwise TYPE|UNION maybe starts an inner declaration
 			case else
 				'' Inside an anonymous type|union?  Don't allow named types
 				if( symbIsStruct( s ) andalso symbGetUDTIsAnon( s ) ) then
-					hTypeElementDecl( FB_TK_DIM, s, attrib )
+					hTypeElementDecl( FB_TK_DIM, s, attrib, attribs )
 
 				'' allow named UNION|TYPE to be nested in another UNION|TYPE
 				else
 					hBeginNesting( s )
 					symbSetUdtHasNested( s )
-					cTypeDecl( attrib )
+					cTypeDecl( attrib, attribs )
 
 				end if
 
@@ -899,31 +926,34 @@ decl_inner:
 		'' AS?
 		case FB_TK_AS
 			'' it's a multi-declaration
-			hTypeMultElementDecl( FB_TK_DIM, s, attrib )
+			hTypeMultElementDecl( FB_TK_DIM, s, attrib, attribs )
 
 		case FB_TK_DECLARE
-			hTypeProtoDecl( s, attrib )
+			hTypeProtoDecl( s, attrib, attribs )
 
 		case FB_TK_ENUM, FB_TK_CONST
-			hTypeEnumDecl( s, lexGetToken( ), attrib )
+			hTypeEnumDecl( s, lexGetToken( ), attrib, attribs )
 
 		case FB_TK_DIM
-			hFieldDeclWithExplicitDim( FB_TK_DIM, s, attrib )
+			hFieldDeclWithExplicitDim( FB_TK_DIM, s, attrib, attribs )
 
 		case FB_TK_REDIM
-			hFieldDeclWithExplicitDim( FB_TK_REDIM, s, attrib or FB_SYMBATTRIB_DYNAMIC )
+			hFieldDeclWithExplicitDim( FB_TK_REDIM, s, attrib or FB_SYMBATTRIB_DYNAMIC, attribs )
 
 		case FB_TK_STATIC
 			'' Static member variable
+			cDisallowAttribs( attribs )
 			lexSkipToken( LEXCHECK_POST_SUFFIX )
 
 			hTypeStaticVarDecl( s, attrib )
 
 		'' anything else, must be a field
 		case else
-			hTypeElementDecl( FB_TK_DIM, s, attrib )
+			hTypeElementDecl( FB_TK_DIM, s, attrib, attribs )
 
 		end select
+
+		cLeaveAttribDecl( attribs )
 
 		'' Comment?
 		cComment( )
@@ -971,7 +1001,7 @@ end sub
 ''  TYPE|UNION ID (ALIAS LITSTR)? (EXTENDS SymbolType)? (FIELD '=' Expression)?
 ''      TypeLine+
 ''  END (TYPE|UNION) .
-sub cTypeDecl( byval attrib as FB_SYMBATTRIB )
+sub cTypeDecl( byval attrib as FB_SYMBATTRIB, byval attribs as FB_ATTRIB ptr )
 
 	dim as zstring * FB_MAXNAMELEN+1 id
 	dim as integer isunion = any, checkid = any
@@ -993,7 +1023,7 @@ sub cTypeDecl( byval attrib as FB_SYMBATTRIB )
 			'' AS?
 			if( lexGetToken( ) = FB_TK_AS ) then
 				'' (Note: the typedef parser will skip the AS)
-				cTypedefMultDecl( attrib )
+				cTypedefMultDecl( attrib, attribs )
 				exit sub
 			end if
 		end if
@@ -1037,7 +1067,7 @@ sub cTypeDecl( byval attrib as FB_SYMBATTRIB )
 	'' by token text, one token of look-ahead.
 	if( lexGetToken( ) = CHAR_LPRNT ) then
 		if( ucase( *lexGetLookAheadText( 1 ) ) = "OF" ) then
-			cGenericTypeDecl( attrib, @id, isunion )
+			cGenericTypeDecl( attrib, @id, isunion, attribs )
 			exit sub
 		end if
 	end if
@@ -1049,7 +1079,7 @@ sub cTypeDecl( byval attrib as FB_SYMBATTRIB )
 		end if
 
 		'' (Note: the typedef parser will skip the AS)
-		cTypedefSingleDecl( attrib, id )
+		cTypedefSingleDecl( attrib, id, attribs )
 		exit sub
 	end if
 
@@ -1179,6 +1209,7 @@ sub cTypeDecl( byval attrib as FB_SYMBATTRIB )
 	if( mustuse ) then
 		symbSetUDTIsMustUse( sym )
 	end if
+	cApplyAttribs( sym, attribs, FB_ATTRIBTARGET_TYPE )
 
 	'' set visibility flags
 	sym->attrib or= (attrib and FB_SYMBATTRIB_VIS_PRIVATE)

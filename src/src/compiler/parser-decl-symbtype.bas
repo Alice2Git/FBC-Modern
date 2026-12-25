@@ -840,6 +840,7 @@ function cSymbolType _
 						'' iar cTypeOrExpression() reia numele ca expresie)
 						case FB_SYMBCLASS_GENERIC
 							if( sym->gen.kind <> FB_GENERICKIND_PROC ) then
+								symbCheckDeprecated( sym )
 								lexSkipToken( LEXCHECK_POST_SUFFIX )
 								subtype = cGenericTypeArgs( sym )
 								if( subtype = NULL ) then
@@ -860,6 +861,7 @@ function cSymbolType _
 							end if
 
 						case FB_SYMBCLASS_STRUCT
+							symbCheckDeprecated( sym )
 							lexSkipToken( LEXCHECK_POST_SUFFIX )
 							dtype = FB_DATATYPE_STRUCT
 							subtype = sym
@@ -868,6 +870,7 @@ function cSymbolType _
 							exit do, do
 
 						case FB_SYMBCLASS_ENUM
+							symbCheckDeprecated( sym )
 							lexSkipToken( LEXCHECK_POST_SUFFIX )
 							dtype = FB_DATATYPE_ENUM
 							subtype = sym
@@ -881,6 +884,7 @@ function cSymbolType _
 							if( symbCheckAccess( sym ) = FALSE ) then
 								errReport( FB_ERRMSG_ILLEGALMEMBERACCESS )
 							end if
+							symbCheckDeprecated( sym )
 							lexSkipToken( LEXCHECK_POST_SUFFIX )
 							dtype = symbGetFullType( sym )
 							subtype = symbGetSubtype( sym )

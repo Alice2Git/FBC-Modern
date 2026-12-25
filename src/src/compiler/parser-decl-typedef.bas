@@ -180,7 +180,8 @@ private sub hAddTypedef _
 		byval subtype as FBSYMBOL ptr, _
 		byval lgt as longint, _
 		byval is_fixlenstr as integer, _
-		byval attrib as FB_SYMBATTRIB _
+		byval attrib as FB_SYMBATTRIB, _
+		byval attribs as FB_ATTRIB ptr _
 	)
 
 	'' Forward ref? Note: may update dtype & co
@@ -197,6 +198,8 @@ private sub hAddTypedef _
 		'' set visibility flags
 		typedef->attrib or= (attrib and FB_SYMBATTRIB_VIS_PRIVATE)
 		typedef->attrib or= (attrib and FB_SYMBATTRIB_VIS_PROTECTED)
+
+		cApplyAttribs( typedef, attribs, FB_ATTRIBTARGET_TYPEDEF )
 	else
 		'' check if the dup definition is different
 		dim as integer isdup = TRUE
@@ -254,7 +257,7 @@ private sub hReadId( byval id as zstring ptr )
 end sub
 
 '' MultipleTypedef  =  TYPE AS SymbolType symbol (',' symbol)*
-sub cTypedefMultDecl( byval attrib as FB_SYMBATTRIB )
+sub cTypedefMultDecl( byval attrib as FB_SYMBATTRIB, byval attribs as FB_ATTRIB ptr )
 	if( cCompStmtIsAllowed( FB_CMPSTMT_MASK_DECL or FB_CMPSTMT_MASK_CODE ) = FALSE ) then
 		hSkipStmt( )
 		exit sub
@@ -274,14 +277,20 @@ sub cTypedefMultDecl( byval attrib as FB_SYMBATTRIB )
 		'' Parse the ID
 		hReadId( @id )
 
-		hAddTypedef( @id, pfwdname, dtype, subtype, lgt, is_fixlenstr, attrib )
+		hAddTypedef( @id, pfwdname, dtype, subtype, lgt, is_fixlenstr, attrib, attribs )
 
 		'' ','?
 	loop while( hMatch( CHAR_COMMA ) )
 end sub
 
 '' SingleTypedef  =  TYPE symbol AS SymbolType (',' symbol AS SymbolType)*
-sub cTypedefSingleDecl( byval attrib as FB_SYMBATTRIB, byval pid as zstring ptr )
+sub cTypedefSingleDecl _
+	( _
+		byval attrib as FB_SYMBATTRIB, _
+		byval pid as zstring ptr, _
+		byval attribs as FB_ATTRIB ptr _
+	)
+
 	'' note: given id can be Ucase()'d
 
 	dim as zstring * FB_MAXNAMELEN+1 id
@@ -303,7 +312,7 @@ sub cTypedefSingleDecl( byval attrib as FB_SYMBATTRIB, byval pid as zstring ptr 
 		dim as FBSYMBOL ptr subtype
 		var pfwdname = hReadType( dtype, subtype, lgt, is_fixlenstr )
 
-		hAddTypedef( pid, pfwdname, dtype, subtype, lgt, is_fixlenstr, attrib )
+		hAddTypedef( pid, pfwdname, dtype, subtype, lgt, is_fixlenstr, attrib, attribs )
 
 		'' ','?
 		if( hMatch( CHAR_COMMA ) = FALSE ) then

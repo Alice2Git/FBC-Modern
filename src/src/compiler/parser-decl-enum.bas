@@ -43,13 +43,15 @@ private sub hEnumConstDecl( byval id as zstring ptr, byref value as longint )
 end sub
 
 '':::::
-''EnumBody      =   (EnumDecl (',' EnumDecl)? Comment? SttSeparator)+ .
+''EnumBody      =   (AttribList? EnumDecl (',' AttribList? EnumDecl)? Comment? SttSeparator)+ .
 ''
 sub cEnumBody( byval s as FBSYMBOL ptr, byval attrib as FB_SYMBATTRIB )
 	'' Not STATIC: the type or an expression read below can instantiate a
 	'' generic, and its body comes through here again.
 	dim as zstring * FB_MAXNAMELEN+1 id
 	dim as longint value = any
+	dim as FB_ATTRIB ptr attribs = any
+	dim as FBSYMBOL ptr elm = any
 
 	value = 0
 
@@ -72,6 +74,19 @@ sub cEnumBody( byval s as FBSYMBOL ptr, byval attrib as FB_SYMBATTRIB )
 
 			'' ID ConstDecl (',' ID ConstDecl)*
 			do
+				'' AttribList?
+				attribs = NULL
+				if( cIsAttribList( ) ) then
+					attribs = cAttribList( )
+
+					'' nu mai urmează nicio constantă?
+					select case lexGetToken( )
+					case FB_TK_END, FB_TK_EOF
+						cDisallowAttribs( attribs )
+						continue do, do
+					end select
+				end if
+
 				'' ID?
 				select case lexGetClass( )
 				case FB_TKCLASS_IDENTIFIER
@@ -97,16 +112,22 @@ sub cEnumBody( byval s as FBSYMBOL ptr, byval attrib as FB_SYMBATTRIB )
 					end if
 
 				case else
+					cDisallowAttribs( attribs )
 					exit do
 				end select
 
 				lexSkipToken( LEXCHECK_POST_SUFFIX )
 
 				'' ConstDecl
+				cEnterAttribDecl( attribs )
 				hEnumConstDecl( @id, value )
+				cLeaveAttribDecl( attribs )
 
-				if( symbAddEnumElement( s, @id, value, attrib ) = NULL ) then
+				elm = symbAddEnumElement( s, @id, value, attrib )
+				if( elm = NULL ) then
 					errReportEx( FB_ERRMSG_DUPDEFINITION, id )
+				else
+					cApplyAttribs( elm, attribs, FB_ATTRIBTARGET_ENUMCONST )
 				end if
 
 				value += 1
@@ -143,7 +164,7 @@ end sub
 ''  ENUM ID? (ALIAS LITSTR)? EXPLICIT?
 ''      EnumLine+
 ''  END ENUM .
-sub cEnumDecl( byval attrib as FB_SYMBATTRIB )
+sub cEnumDecl( byval attrib as FB_SYMBATTRIB, byval attribs as FB_ATTRIB ptr )
 	static as zstring * FB_MAXNAMELEN+1 id
 	dim as FBSYMBOL ptr e = any
 
@@ -213,6 +234,8 @@ sub cEnumDecl( byval attrib as FB_SYMBATTRIB )
 		'' error recovery: create a fake symbol
 		e = symbAddEnum( symbUniqueLabel( ), NULL, FB_SYMBATTRIB_NONE, use_hashtb )
 	end if
+
+	cApplyAttribs( e, attribs, FB_ATTRIBTARGET_ENUM )
 
 	'' Comment? SttSeparator
 	cComment( )

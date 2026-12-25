@@ -110,7 +110,8 @@ declare function hMakeParamDesc _
 		( /'FB_WARNINGMSG_MISSINGANDROIDSYSROOT     '/ 1, @"GCC/Clang didn't provide a proper sysroot. You probably have to pass fbc an argument of the form '-sysroot $NDK/platforms/android-$API/arch-$ARCH'" ), _
 		( /'FB_WARNINGMSG_INVALIDUNICODESEQUENCE    '/ 2, @"Invalid or truncated unicode escape sequence" ), _
 		( /'FB_WARNINGMSG_SURROGATEPAIR             '/ 1, @"Surrogate or surrogate pair in unicode literal" ), _
-		( /'FB_WARNINGMSG_MUSTUSEIGNORED            '/ 2, @"Result of a MUST_USE type discarded" ), _
+		( /'FB_WARNINGMSG_MUSTUSEIGNORED            '/ 2, @"Result of a MUST_USE" ), _  '' + ' type discarded' sau ' function discarded', din astIgnoreCallResult( )
+		( /'FB_WARNINGMSG_DEPRECATED                '/ 2, @"Use of a deprecated symbol" ), _
 		( /'FB_WARNINGMSGS                          '/ 0, @"FB_WARNINGMSGS" ) _
 	}
 
@@ -474,6 +475,8 @@ declare function hMakeParamDesc _
 		/'FB_ERRMSG_CAPTUREISARRAY                     '/ @"An array cannot be captured by a lambda", _
 		/'FB_ERRMSG_ITERATORNOTATYPE                   '/ @"GetIterator( ) must return an iterator TYPE with IsValid( ), Value( ) and MoveNext( ), it returns", _
 		/'FB_ERRMSG_GENERICMETHOD                      '/ @"Generic methods are not supported, a member cannot have type parameters of its own; use a generic SUB or FUNCTION taking the object as a parameter", _
+		/'FB_ERRMSG_UNKNOWNATTRIBUTE                   '/ @"Unknown attribute", _
+		/'FB_ERRMSG_ATTRIBUTENOTALLOWED                '/ @"Attribute not allowed on what follows it", _
 		/'FB_ERRMSGS                                   '/ @"FB_ERRMSGS"  _
 	}
 

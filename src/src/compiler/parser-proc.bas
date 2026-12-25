@@ -1894,7 +1894,13 @@ end sub
 
 '' ProcStmtBegin  =  (PRIVATE|PUBLIC)? (STATIC? | CONST? VIRTUAL?)
 ''                   (SUB|FUNCTION|CONSTRUCTOR|DESTRUCTOR|OPERATOR) ProcHeader .
-sub cProcStmtBegin( byval attrib as FB_SYMBATTRIB, byval pattrib as FB_PROCATTRIB )
+sub cProcStmtBegin _
+	( _
+		byval attrib as FB_SYMBATTRIB, _
+		byval pattrib as FB_PROCATTRIB, _
+		byval attribs as FB_ATTRIB ptr _
+	)
+
 	dim as integer tkn = any, is_nested = any
 	dim as FBSYMBOL ptr proc = any
 	dim as FB_CMPSTMTSTK ptr stk = any
@@ -1968,6 +1974,8 @@ sub cProcStmtBegin( byval attrib as FB_SYMBATTRIB, byval pattrib as FB_PROCATTRI
 	'' generic.  There is nothing to declare yet: the body is captured and
 	'' replayed once per instantiation, so it is consumed entirely here.
 	if( genIsGenericMemberProc( ) ) then
+		'' atributele stau pe DECLARE-ul din TYPE
+		cDisallowAttribs( attribs )
 		if( cGenericProcDecl( tkn ) ) then
 			exit sub
 		end if
@@ -1978,6 +1986,7 @@ sub cProcStmtBegin( byval attrib as FB_SYMBATTRIB, byval pattrib as FB_PROCATTRI
 	'' three-token shape, and that one is a member body, not a global operator.
 	if( tkn = FB_TK_OPERATOR ) then
 		if( genIsGenericOpDecl( ) ) then
+			cDisallowAttribs( attribs )
 			if( cGenericOpDecl( tkn ) ) then
 				exit sub
 			end if
@@ -1988,7 +1997,7 @@ sub cProcStmtBegin( byval attrib as FB_SYMBATTRIB, byval pattrib as FB_PROCATTRI
 	'' yet: the header is replayed when a call site first needs it, and the body
 	'' at the next statement boundary.
 	if( genIsGenericProcDecl( ) ) then
-		if( cGenericProcDeclNew( tkn ) ) then
+		if( cGenericProcDeclNew( tkn, attribs ) ) then
 			exit sub
 		end if
 	end if
@@ -2004,6 +2013,8 @@ sub cProcStmtBegin( byval attrib as FB_SYMBATTRIB, byval pattrib as FB_PROCATTRI
 		hSkipCompound( tkn )
 		exit sub
 	end if
+
+	cApplyProcAttribs( proc, attribs, tkn )
 
 	'' ABSTRACTs shouldn't have a body implemented, VIRTUAL should be used instead
 	if( symbIsAbstract( proc ) ) then

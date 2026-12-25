@@ -31,6 +31,7 @@ function astNewCALL _
 	dim as FBRTLCALLBACK callback = any
 	dim as integer dtype = any
 	dim as FBSYMBOL ptr subtype = any
+	dim as FBSYMBOL ptr method = NULL
 
 	'' sym might be null if user undefined a builtin rtl proc
 	'' and it was undefined.  rtlLookUpProc() a.k.a. PROCLOOKUP()
@@ -64,6 +65,10 @@ function astNewCALL _
 	if( ptrexpr ) then
 		assert( astGetDataType( ptrexpr ) = typeAddrOf( FB_DATATYPE_FUNCTION ) )
 		assert( (ptrexpr->subtype = sym) or (symbCalcProcMatch( ptrexpr->subtype, sym, 0 ) > FB_OVLPROC_NO_MATCH) )
+		'' un apel prin vtable: atributele stau pe metodă, nu pe tipul pointerului
+		if( sym <> ptrexpr->subtype ) then
+			method = sym
+		end if
 		sym = ptrexpr->subtype
 	end if
 
@@ -81,6 +86,7 @@ function astNewCALL _
 	n->sym = sym
 	n->l = ptrexpr
 	n->call.args = 0
+	n->call.method = method
 
 	if( sym <> NULL ) then
 		n->call.currarg = symbGetProcHeadParam( sym )
@@ -629,17 +635,31 @@ function astIgnoreCallResult( byval n as ASTNODE ptr ) as ASTNODE ptr
 	assert( astIsCALL( n ) )
 	dtype = astGetDataType( n )
 
+	'' procedura numită în sursă
+	dim as FBSYMBOL ptr proc = iif( n->call.method, n->call.method, n->sym )
+
 	'' If it's a SUB, there's no result to ignore
 	if( dtype = FB_DATATYPE_VOID ) then
 		return n
 	end if
+
+	'' [must_use] FUNCTION: scris pe funcție, deci contează și un rezultat simplu
+	'' sau BYREF.
+	if( (proc <> NULL) andalso (symbFindAttrib( proc, FB_ATTRIBID_MUSTUSE ) <> NULL) ) then
+		dim as string what = symbProcNameForWarning( proc )
+		if( (len( what ) = 0) andalso (proc->id.alias <> NULL) ) then
+			what = *proc->id.alias
+		end if
+		errReportWarn( FB_WARNINGMSG_MUSTUSEIGNORED, what, _
+		               FB_ERRMSGOPT_ADDCOMMA or FB_ERRMSGOPT_ADDQUOTES, _
+		               " function discarded" )
 
 	'' TYPE ... MUST_USE: the result carries information the caller is
 	'' expected to look at (FB.Result, FB.Optional), so dropping it is
 	'' almost certainly a bug.  Only a fresh BYVAL result reaches here; a
 	'' BYREF result was unwrapped by the caller and refers to existing
 	'' storage, so ignoring it loses nothing.
-	if( typeGetDtAndPtrOnly( dtype ) = FB_DATATYPE_STRUCT ) then
+	elseif( typeGetDtAndPtrOnly( dtype ) = FB_DATATYPE_STRUCT ) then
 		var subtype = astGetSubtype( n )
 		if( subtype ) then
 			if( symbGetUDTIsMustUse( subtype ) ) then
@@ -649,21 +669,15 @@ function astIgnoreCallResult( byval n as ASTNODE ptr ) as ASTNODE ptr
 				'' of a generic procedure has only an internal name, so it is
 				'' named by its result type instead.
 				dim as string what
-				if( n->sym ) then
-					if( *symbGetName( n->sym ) <> "__FBGENPROC" ) then
-						var parent = symbGetNamespace( n->sym )
-						if( symbIsStruct( parent ) ) then
-							what = symbTypeToStr( FB_DATATYPE_STRUCT, parent ) + "." + *symbGetName( n->sym )
-						else
-							what = *symbGetFullProcName( n->sym )
-						end if
-					end if
+				if( proc ) then
+					what = symbProcNameForWarning( proc )
 				end if
 				if( len( what ) = 0 ) then
 					what = symbTypeToStr( dtype, subtype )
 				end if
 				errReportWarn( FB_WARNINGMSG_MUSTUSEIGNORED, what, _
-				               FB_ERRMSGOPT_ADDCOMMA or FB_ERRMSGOPT_ADDQUOTES )
+				               FB_ERRMSGOPT_ADDCOMMA or FB_ERRMSGOPT_ADDQUOTES, _
+				               " type discarded" )
 			end if
 		end if
 	end if

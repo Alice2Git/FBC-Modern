@@ -324,6 +324,7 @@ private function hMemberId( byval parent as FBSYMBOL ptr, byval allow_inner as i
 		if( symbCheckAccess( sym ) = FALSE ) then
 			errReport( FB_ERRMSG_ILLEGALMEMBERACCESS )
 		end if
+		symbCheckDeprecated( sym )
 
 	case FB_SYMBCLASS_STRUCT, FB_SYMBCLASS_TYPEDEF, FB_SYMBCLASS_FWDREF
 		if( allow_inner = FALSE ) then

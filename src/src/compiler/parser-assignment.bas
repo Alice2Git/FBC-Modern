@@ -286,6 +286,8 @@ private function hAssignFromField _
 		return astNewNOP()
 	end if
 
+	symbCheckDeprecated( fld )
+
 	if( symbGetArrayDimensions( fld ) <> 0 ) then
 		hReportLetError( FB_ERRMSG_ARRAYSNOTALLOWED, num )
 		'' error recovery

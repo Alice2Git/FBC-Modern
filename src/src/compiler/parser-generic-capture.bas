@@ -342,7 +342,8 @@ sub cGenericTypeDecl _
 	( _
 		byval attrib as FB_SYMBATTRIB, _
 		byval id as const zstring ptr, _
-		byval isunion as integer _
+		byval isunion as integer, _
+		byval attribs as FB_ATTRIB ptr _
 	)
 
 	dim as FBSYMBOL ptr sym = any
@@ -381,6 +382,9 @@ sub cGenericTypeDecl _
 		hSkipCompound( iif( isunion, FB_TK_UNION, FB_TK_TYPE ) )
 		exit sub
 	end if
+
+	'' instanțele le primesc de aici (genInstantiateType)
+	cApplyAttribs( sym, attribs, FB_ATTRIBTARGET_TYPE )
 
 	genCaptureTypeBody( sym, startline )
 
@@ -876,7 +880,7 @@ end sub
 '' Called from cProcStmtBegin() once the kind keyword has been consumed and the
 '' current token is seen to be 'Name( of Id'.  Returns TRUE if the statement was
 '' consumed here.
-function cGenericProcDeclNew( byval tk as integer ) as integer
+function cGenericProcDeclNew( byval tk as integer, byval attribs as FB_ATTRIB ptr ) as integer
 
 	dim as FBSYMBOL ptr sym = any
 	dim as integer startline = lexLineNum( )
@@ -928,6 +932,9 @@ function cGenericProcDeclNew( byval tk as integer ) as integer
 	'' irrelevant.
 	dim as FB_GENPROC ptr d = hAddProcBody( sym, tk )
 	d->srcline = startline
+
+	'' instanțele le primesc de aici (genInstantiateProc)
+	cApplyProcAttribs( sym, attribs, tk )
 
 	hCaptureProcHeader( d )
 

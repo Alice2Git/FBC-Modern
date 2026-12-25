@@ -304,6 +304,9 @@ function cIdentifier _
 			end if
 		end if
 
+		'' numele scris: un typedef de mai jos e înlocuit cu tipul lui
+		dim as FBSYMBOL ptr written = sym
+
 		select case as const symbGetClass( sym )
 		case FB_SYMBCLASS_NAMESPACE, FB_SYMBCLASS_CLASS, FB_SYMBCLASS_ENUM
 
@@ -396,6 +399,10 @@ function cIdentifier _
 				end if
 				exit do
 			end if
+		end if
+
+		if( (options and FB_IDOPT_SHOWERROR) <> 0 ) then
+			symbCheckDeprecated( written )
 		end if
 
 		'' skip id

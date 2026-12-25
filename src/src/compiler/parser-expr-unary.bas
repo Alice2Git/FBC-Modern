@@ -542,6 +542,7 @@ private function hProcPtrBody _
 	if( symbCheckAccess( proc ) = FALSE ) then
 		errReportEx( FB_ERRMSG_ILLEGALMEMBERACCESS, symbGetFullProcName( proc ) )
 	end if
+	symbCheckDeprecated( proc )
 
 	'' call any necessary rtl callbacks...
 	dim as FBRTLCALLBACK callback = symbGetProcCallback( proc )

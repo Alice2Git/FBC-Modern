@@ -219,6 +219,10 @@ type PARSERCTX
 	'' by a replay: a parameter whose type instantiates a generic is not a level
 	'' of nesting for the parameters in that generic's body.
 	paramreclevel   as integer
+
+	'' > 0 cât se parsează o declarație [deprecated] (vezi symbInsideDeprecated în
+	'' symb-attrib.bas).  Salvat ca mai sus și pornit de la 0 la un replay.
+	deprecated      as integer
 end type
 
 '' cSymbolType flags
@@ -308,10 +312,34 @@ declare function cDeclaration _
 	) as integer
 
 declare sub cConstDecl( byval attrib as FB_SYMBATTRIB )
-declare sub cTypeDecl( byval attrib as FB_SYMBATTRIB )
-declare sub cTypedefMultDecl( byval attrib as FB_SYMBATTRIB )
-declare sub cTypedefSingleDecl( byval attrib as FB_SYMBATTRIB, byval pid as zstring ptr )
-declare sub cEnumDecl( byval attrib as FB_SYMBATTRIB )
+declare sub cTypeDecl( byval attrib as FB_SYMBATTRIB, byval attribs as FB_ATTRIB ptr = NULL )
+declare sub cTypedefMultDecl( byval attrib as FB_SYMBATTRIB, byval attribs as FB_ATTRIB ptr )
+declare sub cTypedefSingleDecl _
+	( _
+		byval attrib as FB_SYMBATTRIB, _
+		byval pid as zstring ptr, _
+		byval attribs as FB_ATTRIB ptr _
+	)
+declare sub cEnumDecl( byval attrib as FB_SYMBATTRIB, byval attribs as FB_ATTRIB ptr = NULL )
+
+'' atribute '[...]' (parser-attrib.bas)
+declare function cIsAttribList( ) as integer
+declare function cAttribList( ) as FB_ATTRIB ptr
+declare sub cDisallowAttribs( byval attribs as FB_ATTRIB ptr )
+declare sub cApplyAttribs _
+	( _
+		byval sym as FBSYMBOL ptr, _
+		byval attribs as FB_ATTRIB ptr, _
+		byval target as FB_ATTRIBTARGET _
+	)
+declare sub cApplyProcAttribs _
+	( _
+		byval proc as FBSYMBOL ptr, _
+		byval attribs as FB_ATTRIB ptr, _
+		byval tk as integer _
+	)
+declare sub cEnterAttribDecl( byval attribs as FB_ATTRIB ptr )
+declare sub cLeaveAttribDecl( byval attribs as FB_ATTRIB ptr )
 declare function hCheckScope() as integer
 
 declare function cVariableDecl _
@@ -380,7 +408,7 @@ declare function cIdentifierOrUDTMember _
 		byval chain_ as FBSYMCHAIN ptr = NULL _
 	) as FBSYMBOL ptr
 
-declare sub cProcDecl( )
+declare sub cProcDecl( byval attribs as FB_ATTRIB ptr = NULL )
 
 declare function cProcHeader _
 	( _
@@ -476,7 +504,12 @@ declare sub hDisallowStaticAttrib( byref attrib as FB_SYMBATTRIB, byref pattrib 
 declare sub hDisallowVirtualCtor( byref attrib as FB_SYMBATTRIB, byref pattrib as FB_PROCATTRIB )
 declare sub hDisallowAbstractDtor( byref attrib as FB_SYMBATTRIB, byref pattrib as FB_PROCATTRIB )
 declare sub hDisallowConstCtorDtor( byval tk as integer, byref attrib as FB_SYMBATTRIB, byref pattrib as FB_PROCATTRIB )
-declare sub cProcStmtBegin( byval attrib as FB_SYMBATTRIB = 0, byval pattrib as FB_PROCATTRIB = 0 )
+declare sub cProcStmtBegin _
+	( _
+		byval attrib as FB_SYMBATTRIB = 0, _
+		byval pattrib as FB_PROCATTRIB = 0, _
+		byval attribs as FB_ATTRIB ptr = NULL _
+	)
 declare sub cProcStmtEnd( )
 declare sub cExitStatement( )
 declare sub cEndStatement( )
@@ -1176,7 +1209,8 @@ declare sub cGenericTypeDecl _
 	( _
 		byval attrib as FB_SYMBATTRIB, _
 		byval id as const zstring ptr, _
-		byval isunion as integer _
+		byval isunion as integer, _
+		byval attribs as FB_ATTRIB ptr _
 	)
 
 declare function genCaptureTypeBody _
@@ -1212,6 +1246,7 @@ type FB_PARSERSTATE
 	'' outside the original namespace or class'.
 	procheaderid    as zstring * FB_MAXNAMELEN+1
 	paramreclevel   as integer
+	deprecated      as integer
 
 	'' ast
 	astproc         as ASTNODE ptr
@@ -1335,7 +1370,7 @@ declare function genGenericName( byval gensym as FBSYMBOL ptr ) as zstring ptr
 declare function genLookupGeneric( ) as FBSYMBOL ptr
 declare function genIsGenericMemberProc( ) as integer
 declare function genIsGenericProcDecl( ) as integer
-declare function cGenericProcDeclNew( byval tk as integer ) as integer
+declare function cGenericProcDeclNew( byval tk as integer, byval attribs as FB_ATTRIB ptr ) as integer
 
 '' One generic GLOBAL operator declaration.  Kept in a list of its own rather
 '' than in the symbol hash: a global operator has no name to be looked up by,

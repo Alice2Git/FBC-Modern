@@ -7,13 +7,8 @@
 #include once "fbint.bi"
 #include once "parser.bi"
 
-'':::::
-''Declaration     =   ConstDecl | TypeDecl | VariableDecl | ProcDecl | DefDecl | OptDecl.
-''
-function cDeclaration _
-	( _
-	) as integer
-
+'' attribs: atributele scrise înaintea declarației, sau NULL
+private function hDeclaration( byval attribs as FB_ATTRIB ptr ) as integer
 	dim as FB_SYMBATTRIB attrib = FB_SYMBATTRIB_NONE
 	dim as FB_PROCATTRIB pattrib = FB_PROCATTRIB_NONE
 	dim as integer tk = any
@@ -43,17 +38,19 @@ function cDeclaration _
 		lexSkipToken( LEXCHECK_POST_SUFFIX )
 
 	case FB_TK_DECLARE
-		cProcDecl( )
+		cProcDecl( attribs )
 		return TRUE
 
 	case FB_TK_DEFBYTE, FB_TK_DEFUBYTE, FB_TK_DEFSHORT, FB_TK_DEFUSHORT, _
 		 FB_TK_DEFINT, FB_TK_DEFUINT, FB_TK_DEFLNG, FB_TK_DEFULNG, _
 		 FB_TK_DEFSNG, FB_TK_DEFDBL, FB_TK_DEFSTR, _
 		 FB_TK_DEFLNGINT, FB_TK_DEFULNGINT
+		cDisallowAttribs( attribs )
 		cDefDecl( )
 		return TRUE
 
 	case FB_TK_OPTION
+		cDisallowAttribs( attribs )
 		cOptDecl( )
 		return TRUE
 
@@ -71,9 +68,10 @@ function cDeclaration _
 		case FB_TK_FUNCTION, FB_TK_SUB, FB_TK_OPERATOR, _
 		     FB_TK_CONSTRUCTOR, FB_TK_DESTRUCTOR, FB_TK_PROPERTY, _
 		     FB_TK_VIRTUAL, FB_TK_ABSTRACT
-			cProcStmtBegin( attrib, pattrib )
+			cProcStmtBegin( attrib, pattrib, attribs )
 			function = TRUE
 		case else
+			cDisallowAttribs( attribs )
 			select case( tk )
 			case FB_TK_CONST
 				cConstDecl( attrib )
@@ -87,47 +85,51 @@ function cDeclaration _
 
 	case FB_TK_FUNCTION, FB_TK_SUB, FB_TK_DESTRUCTOR, FB_TK_PROPERTY
 		if( attrib <> FB_SYMBATTRIB_NONE ) then
-			cProcStmtBegin( attrib, pattrib )
+			cProcStmtBegin( attrib, pattrib, attribs )
 			function = TRUE
 		else
 			'' not a FUNCTION|PROPERTY '=' ?
 			select case( lexGetLookAhead( 1 ) )
 			case FB_TK_ASSIGN, FB_TK_DBLEQ
+				cDisallowAttribs( attribs )
 
 			case else
-				cProcStmtBegin( )
+				cProcStmtBegin( , , attribs )
 				function = TRUE
 			end select
 		end if
 
 	case FB_TK_CONSTRUCTOR
 		if( attrib <> FB_SYMBATTRIB_NONE ) then
-			cProcStmtBegin( attrib, pattrib )
+			cProcStmtBegin( attrib, pattrib, attribs )
 			function = TRUE
 		else
 			'' ambiguity: it could be a constructor chain
 			if( fbIsModLevel( ) ) then
-				cProcStmtBegin( )
+				cProcStmtBegin( , , attribs )
 				function = TRUE
+			else
+				cDisallowAttribs( attribs )
 			end if
 		end if
 
 	case FB_TK_OPERATOR
 		if( attrib <> FB_SYMBATTRIB_NONE ) then
-			cProcStmtBegin( attrib, pattrib )
+			cProcStmtBegin( attrib, pattrib, attribs )
 			function = TRUE
 		else
 			'' ambiguity: it could be the operator '=' body
 			if( fbIsModLevel( ) ) then
-				cProcStmtBegin( )
+				cProcStmtBegin( , , attribs )
 				function = TRUE
 			else
 				'' not OPERATOR '=' ?
 				select case( lexGetLookAhead( 1 ) )
 				case FB_TK_ASSIGN, FB_TK_DBLEQ
+					cDisallowAttribs( attribs )
 
 				case else
-					cProcStmtBegin( )
+					cProcStmtBegin( , , attribs )
 					function = TRUE
 				end select
 			end if
@@ -139,25 +141,28 @@ function cDeclaration _
 		if( attrib = 0 ) then
 			select case( lexGetLookAhead( 1 ) )
 			case FB_TK_LT, CHAR_LPRNT
+				cDisallowAttribs( attribs )
 				return FALSE
 			end select
 		end if
 
-		cTypeDecl( attrib )
+		cTypeDecl( attrib, attribs )
 		function = TRUE
 
 	case FB_TK_UNION
-		cTypeDecl( attrib )
+		cTypeDecl( attrib, attribs )
 		function = TRUE
 
 	case FB_TK_ENUM
-		cEnumDecl( attrib )
+		cEnumDecl( attrib, attribs )
 		function = TRUE
 
 	case FB_TK_DIM, FB_TK_REDIM, FB_TK_COMMON, FB_TK_EXTERN, FB_TK_VAR
+		cDisallowAttribs( attribs )
 		function = cVariableDecl( attrib )
 
 	case else
+		cDisallowAttribs( attribs )
 		if( attrib <> FB_SYMBATTRIB_NONE ) then
 			errReport( FB_ERRMSG_SYNTAXERROR )
 			hSkipStmt( )
@@ -165,4 +170,22 @@ function cDeclaration _
 		end if
 	end select
 
+end function
+
+'':::::
+''Declaration     =   AttribList? (ConstDecl | TypeDecl | VariableDecl | ProcDecl | DefDecl | OptDecl).
+''
+function cDeclaration _
+	( _
+	) as integer
+
+	if( cIsAttribList( ) = FALSE ) then
+		return hDeclaration( NULL )
+	end if
+
+	dim as FB_ATTRIB ptr attribs = cAttribList( )
+
+	cEnterAttribDecl( attribs )
+	function = hDeclaration( attribs )
+	cLeaveAttribDecl( attribs )
 end function

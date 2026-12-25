@@ -159,7 +159,7 @@ enum FB_SYMBSTATS
 	FB_SYMBSTATS_CANTUNDEF    = &h00800000
 	FB_SYMBSTATS_UNIONFIELD   = &h01000000  '' fields only
 	FB_SYMBSTATS_TEMPORARY    = &h01000000  '' variables: String and Wstring - a pointer that needs deallocating at scope breaks/end
-	''                      ''= &h02000000  '' not-used
+	FB_SYMBSTATS_HASATTRIBS   = &h02000000  '' are atribute '[...]' în tabela din symb-attrib.bas
 	FB_SYMBSTATS_EMITTED      = &h04000000  '' needed by high-level IRs, to avoid emitting structs etc twice
 	FB_SYMBSTATS_BEINGEMITTED = &h08000000  '' ditto, for circular dependencies with structs
 	FB_SYMBSTATS_UNUSEDVTABLE = &h10000000
@@ -207,6 +207,34 @@ enum FB_SYMBATTRIB
 	FB_SYMBATTRIB_DEFER            = &h10000000  '' VARs: not a variable at all -- a registered DEFER statement
 	FB_SYMBATTRIB_CLOSURE          = &h20000000  '' STRUCTs: a synthesised capturing-lambda closure
 end enum
+
+'' atribute scrise în sursă, '[Nume( argumente )]' (parser-attrib.bas)
+'' La o schimbare: parser-attrib.bas:attribdefs()
+enum FB_ATTRIBID
+	FB_ATTRIBID_MUSTUSE
+	FB_ATTRIBID_DEPRECATED
+
+	FB_ATTRIBIDS
+end enum
+
+'' pe ce poate sta un atribut
+enum FB_ATTRIBTARGET
+	FB_ATTRIBTARGET_TYPE           = &h0001      '' TYPE, UNION
+	FB_ATTRIBTARGET_TYPEDEF        = &h0002      '' TYPE x AS y
+	FB_ATTRIBTARGET_ENUM           = &h0004
+	FB_ATTRIBTARGET_ENUMCONST      = &h0008
+	FB_ATTRIBTARGET_FIELD          = &h0010
+	FB_ATTRIBTARGET_FUNCTION       = &h0020
+	FB_ATTRIBTARGET_SUB            = &h0040
+	FB_ATTRIBTARGET_ALL            = &h007F
+end enum
+
+type FB_ATTRIB
+	id              as FB_ATTRIBID
+	text            as zstring ptr              '' mesajul de la [deprecated( "..." )] sau NULL
+	linenum         as integer                  '' unde a fost scris, pentru erori
+	next            as FB_ATTRIB ptr            '' următorul din aceeași listă
+end type
 
 '' proc symbol attributes mask
 enum FB_PROCATTRIB
@@ -1729,6 +1757,29 @@ declare sub symbDelScopeTb _
 		byval scp as FBSYMBOL ptr _
 	)
 
+declare function symbNewAttrib _
+	( _
+		byval id as FB_ATTRIBID, _
+		byval linenum as integer _
+	) as FB_ATTRIB ptr
+declare function symbFindAttribInList _
+	( _
+		byval attribs as FB_ATTRIB ptr, _
+		byval id as FB_ATTRIBID _
+	) as FB_ATTRIB ptr
+declare function symbFindAttrib _
+	( _
+		byval sym as FBSYMBOL ptr, _
+		byval id as FB_ATTRIBID _
+	) as FB_ATTRIB ptr
+declare sub symbAddAttrib( byval sym as FBSYMBOL ptr, byval attrib as FB_ATTRIB ptr )
+declare sub symbCopyAttribs( byval dst as FBSYMBOL ptr, byval src as FBSYMBOL ptr )
+declare sub symbDelAttribs( byval sym as FBSYMBOL ptr )
+declare sub symbAttribEnd( )
+declare function symbInsideDeprecated( ) as integer
+declare sub symbWarnIfDeprecated( byval sym as FBSYMBOL ptr )
+declare function symbProcNameForWarning( byval proc as FBSYMBOL ptr ) as string
+
 declare sub symbDelSymbol _
 	( _
 		byval s as FBSYMBOL ptr, _
@@ -2645,6 +2696,13 @@ declare function symbGetUstrLength( byval sym as FBSYMBOL ptr ) as longint
 
 #define symbSetUDTHasFilledField( s ) (s)->udt.options or= FB_UDTOPT_HASFILLEDFIELD
 #define symbGetUDTHasFilledField( s ) (((s)->udt.options and FB_UDTOPT_HASFILLEDFIELD) <> 0)
+
+'' Un simbol e folosit în sursă: avertisment dacă e [deprecated].
+#macro symbCheckDeprecated( s )
+	if( ((s)->stats and FB_SYMBSTATS_HASATTRIBS) <> 0 ) then
+		symbWarnIfDeprecated( s )
+	end if
+#endmacro
 
 '' TYPE ... MUST_USE: a function result of this type may not be silently discarded
 #define symbSetUDTIsMustUse( s ) (s)->udt.options or= FB_UDTOPT_MUSTUSE

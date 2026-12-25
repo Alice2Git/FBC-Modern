@@ -297,6 +297,8 @@ private function hFindId _
 				select case sym->gen.kind
 				case FB_GENERICKIND_TYPE, FB_GENERICKIND_UNION
 					if( genHasExplicitTypeArgsAfterId( ) ) then
+						symbCheckDeprecated( sym )
+
 						'' skip ID, as the STRUCT arm does
 						lexSkipToken( LEXCHECK_POST_SUFFIX )
 
@@ -356,6 +358,7 @@ private function hFindId _
 				if( symbGetCompCtorHead( sym ) ) then
 					'' Disallow creating objects of abstract classes
 					hComplainIfAbstractClass( FB_DATATYPE_STRUCT, sym )
+					symbCheckDeprecated( sym )
 
 					'' skip ID, ctorCall() is also used by type<>(...)
 					lexSkipToken( LEXCHECK_POST_SUFFIX )
@@ -368,6 +371,7 @@ private function hFindId _
 				if( symbHasCtor( sym ) ) then
 					'' Disallow creating objects of abstract classes
 					hComplainIfAbstractClass( FB_DATATYPE_STRUCT, symbGetSubtype( sym ) )
+					symbCheckDeprecated( sym )
 
 					'' skip ID, ctorCall() is also used by type<>(...)
 					lexSkipToken( LEXCHECK_POST_SUFFIX )

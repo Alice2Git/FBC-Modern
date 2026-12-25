@@ -49,6 +49,7 @@ sub parserSetCtx( )
 	parser.options = FB_PARSEROPT_CHKARRAY
 	parser.ctxsym    = NULL
 	parser.ctx_dtype = FB_DATATYPE_INVALID
+	parser.deprecated = 0
 
 	parserCompoundStmtSetCtx( )
 

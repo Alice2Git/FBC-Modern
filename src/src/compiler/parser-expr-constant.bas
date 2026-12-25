@@ -12,6 +12,7 @@ function cConstant( byval sym as FBSYMBOL ptr ) as ASTNODE ptr
 	if( symbCheckAccess( sym ) = FALSE ) then
 		errReport( FB_ERRMSG_ILLEGALMEMBERACCESS )
 	end if
+	symbCheckDeprecated( sym )
 
 	'' ID
 	lexSkipToken( LEXCHECK_POST_LANG_SUFFIX )

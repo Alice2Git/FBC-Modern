@@ -539,6 +539,7 @@ sub fbEnd()
 	genCaptureEnd( )
 	genInstCacheEnd( )
 	symbEnd( )
+	symbAttribEnd( )
 
 	erase infileTb
 	strsetEnd(@env.libs)

@@ -1800,6 +1800,8 @@ sub symbFreeSymbol_RemOnly _
 		byval s as FBSYMBOL ptr _
 	)
 
+	symbDelAttribs( s )
+
 	'' remove from symbol tb
 	poolDelItem( @symb.namepool, s->id.name ) 'ZstrFree( s->id.name )
 

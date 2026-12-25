@@ -1,0 +1,4 @@
+=== missing closing bracket ===
+	error 66: Expected ']', found 'sub'
+	error 360: Attribute not allowed on what follows it, DEPRECATED
+	error 112: END SUB or FUNCTION without SUB or FUNCTION, found 'end'

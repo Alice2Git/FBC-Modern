@@ -110,6 +110,7 @@ type AST_NODE_CALL
 	argtail         as ASTNODE_ ptr
 	strtail         as AST_TMPSTRLIST_ITEM ptr      '' fixed-length string argument copy-back list
 	tmpres          as FBSYMBOL ptr                 '' temp result structure, if needed
+	method          as FBSYMBOL ptr                 '' metoda scrisă în sursă, la un apel virtual; altfel NULL
 	profbegin       as ASTNODE_ ptr
 	profend         as ASTNODE_ ptr
 end type

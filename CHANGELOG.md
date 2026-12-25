@@ -5,6 +5,27 @@ Versiunea FBC-Modern e în `src/src/compiler/fb.bi` (`FB_VER_MAJOR` / `FB_VER_MI
 Lista completă, în engleză, e în `src/changelog.txt`. Compilatoarele gata făcute din `toolchains/`
 arată versiunea cu care au fost reconstruite ultima dată.
 
+## 1.20.14 — 2026-12-25
+
+Adăugat
+- Atribute scrise înaintea declarației: `[must_use]` și `[deprecated( "mesaj" )]`. Se pun pe TYPE/UNION,
+  câmpuri, ENUM și valorile lui, SUB/FUNCTION (și pe `declare`), inclusiv pe generice.
+  - `[must_use] function F( ) as boolean`: avertismentul 55 apare și când se ignoră rezultatul unei funcții
+    marcate, oricare i-ar fi tipul. Până acum se putea marca doar un TYPE.
+  - `[deprecated( "folosește G" )] sub F( )`: folosirea lui `F` dă avertismentul nou 56, cu mesajul.
+    `[deprecated] type NumeVechi as NumeNou` ajută la redenumirea unui tip.
+  - Un atribut necunoscut (error 359) sau pus unde nu are voie (error 360) e eroare.
+- `__FB_ATTRIBUTES__`, ca un header să poată verifica dacă are voie să folosească atribute.
+- `must_use` și `deprecated` nu sunt cuvinte rezervate. `type T must_use` rămâne valabil.
+- Documentația e în `docs/attributes/attributes.txt`, planul etapelor următoare în `docs/attributes/design.md`.
+
+Schimbat
+- La un apel virtual, avertismentul 55 arată numele metodei (`"P.LOAD"`), nu un nume intern
+  (`"{fbfp}FN2FB8OptionalIiEER1PE$1"`).
+
+Teste: `src/tests/warnings/attributes.bas`, `src/tests/errors/attribute-errors.bas`,
+`src/tests/errors/attribute-unclosed.bas`, `src/tests/structs/attributes.bas`.
+
 ## 1.20.13 — 2026-12-25
 
 Reparat

@@ -1,0 +1,125 @@
+ATTRIBUTES -- facts about a declaration, written in front of it
+===============================================================
+
+    [must_use] function SaveSettings( ) as boolean
+        ...
+    end function
+
+    [deprecated( "use Open2" )] declare sub Open1( byref path as const string )
+
+    type Client
+        id as long
+        [deprecated( "use fullName" )] as string name
+        as string fullName
+    end type
+
+    SaveSettings( )     ' warning 55(2): Result of a MUST_USE function discarded, "SAVESETTINGS"
+    Open1( "a.txt" )    ' warning 56(2): Use of a deprecated symbol, "OPEN1": use Open2
+
+An attribute list is '[name( arguments ), name, ...]'. It stands before the
+declaration, on the same line or on a line above it; comments and blank lines
+may come in between, and several lists may follow one another.
+
+Attributes exist at compile time only. They add nothing to the program: no
+data, no code, no change in a type's layout.
+
+
+WHERE AN ATTRIBUTE CAN STAND
+----------------------------
+
+                          must_use    deprecated
+    TYPE, UNION             yes          yes
+    TYPE x AS y (alias)      -           yes
+    field                    -           yes
+    ENUM                     -           yes
+    ENUM constant            -           yes
+    FUNCTION                yes          yes
+    SUB                      -           yes
+
+Methods count as FUNCTION or SUB. A DECLARE takes attributes like a body does.
+Anywhere else -- a constructor, a destructor, a property, an operator, a static
+member, a variable, a CONST, a parameter, a NAMESPACE, a statement -- it is
+error 360, 'Attribute not allowed on what follows it'.
+
+    [deprecated] as long a, b           ' both fields
+    FAST, [deprecated] SLOW             ' only SLOW
+
+An unknown name is error 359, 'Unknown attribute', not a warning: a misspelled
+attribute would otherwise be lost in silence. The same attribute twice on one
+declaration is error 4.
+
+Names are matched by their text, in any case, and only between the brackets.
+'must_use' and 'deprecated' are not reserved words.
+
+
+[must_use]
+----------
+
+On a FUNCTION: a call that is a statement of its own, with the result going
+nowhere, gets warning 55. It is about the function, so it covers any result
+type and BYREF results too.
+
+On a TYPE or UNION it is the same as 'type T must_use': every function returning
+the type BYVAL is covered. See ../result/result.txt for that rule. The trailing
+form stays valid.
+
+
+[deprecated], [deprecated( "message" )]
+---------------------------------------
+
+Using the symbol gets warning 56, with the message if there is one. The message
+is any constant string expression, a CONST included.
+
+What counts as a use is the NAME written in the source: a call, '@proc', a type
+name in a declaration or in sizeof( ), 'T.member', a field, an ENUM constant.
+Declaring the symbol, or a variable whose type was deduced by VAR, is not.
+
+  - Only the chosen procedure of an OVERLOAD set counts.
+  - An alias has its own attribute: '[deprecated] type Old as New' reports
+    Old and leaves New alone. This is how to rename a type.
+  - A deprecated declaration may use other deprecated names, in its header, its
+    fields, its methods and its body, without warnings.
+
+
+PROTOTYPES, OVERRIDES, GENERICS
+-------------------------------
+
+An attribute on the DECLARE holds for the body, and need not be repeated. If both
+have [deprecated], the message seen first is kept. Calls written above an
+attribute that stands only on the body do not see it.
+
+An override does not inherit attributes. A virtual call reports the method that
+was written, so put [must_use] on both.
+
+On a generic, an attribute holds for every instance. For a generic type's
+methods it goes on the DECLARE inside the TYPE, not on the body. A deprecated
+field used by the type's own methods is reported once per instance.
+
+
+__FB_ATTRIBUTES__
+-----------------
+
+1 in this version, 0 outside -lang fb, where '[' keeps its old errors. It will
+grow with each step of the plan in design.md. An older compiler does not define
+it, so a header that uses attributes can say so:
+
+    #if not defined( __FB_ATTRIBUTES__ )
+        #error "this library needs FBC-Modern 1.20.14 or later"
+    #endif
+
+To keep building on older compilers, hide the attribute in a macro:
+
+    #ifdef __FB_ATTRIBUTES__
+        #define LIB_OLD( m ) [deprecated( m )]
+    #else
+        #define LIB_OLD( m )
+    #endif
+
+    LIB_OLD( "use Open2" ) declare sub Open1( byref path as const string )
+
+
+NOT THERE YET
+-------------
+
+Attributes defined by the program and reading them back at compile time are later
+stages. See design.md.

@@ -49,6 +49,7 @@ type FB_LAMBDA
 	srcline         as integer
 	srcfile         as zstring ptr
 	done            as integer
+	deprecated      as integer                  '' scris în cod [deprecated] (symbInsideDeprecated)
 
 	'' The generic instantiation this lambda was WRITTEN inside -- the namespace
 	'' holding its type parameters -- or NULL when written outside every
@@ -548,6 +549,9 @@ private sub hReplayLambdaBody( byval lam as FB_LAMBDA ptr )
 
 	lambdactx.inreplay += 1
 	genReplayBegin( st, text, lam->srcline, lam->srcfile )
+	if( lam->deprecated ) then
+		parser.deprecated += 1
+	end if
 	cProgram( )
 	genReplayEnd( st )
 	lambdactx.inreplay -= 1
@@ -904,6 +908,9 @@ private function hBuildClosure _
 	lambdactx.inreplay += 1
 	lambdactx.inheader += 1
 	genReplayBegin( st, text, lam->srcline, lam->srcfile )
+	if( lam->deprecated ) then
+		parser.deprecated += 1
+	end if
 	cProgram( )
 	genReplayEnd( st )
 	lambdactx.inheader -= 1
@@ -982,6 +989,7 @@ function cLambdaExpr( ) as ASTNODE ptr
 	lam->tokhead = NULL
 	lam->toktail = NULL
 	lam->srcline = startline
+	lam->deprecated = symbInsideDeprecated( )
 	lam->done    = TRUE
 	lam->instns  = genCurrentInstNamespc( )
 	lam->lexenv  = symbNewLexEnv( )
@@ -1161,6 +1169,9 @@ function cLambdaExpr( ) as ASTNODE ptr
 	lambdactx.inreplay += 1
 	lambdactx.inheader += 1
 	genReplayBegin( st, text, startline, lam->srcfile )
+	if( lam->deprecated ) then
+		parser.deprecated += 1
+	end if
 	cProgram( )
 	genReplayEnd( st )
 	lambdactx.inheader -= 1

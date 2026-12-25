@@ -1,0 +1,70 @@
+no warnings:
+must_use:
+Calc( )
+	Result of a MUST_USE function discarded, "CALC"
+CalcRef( )
+	Result of a MUST_USE function discarded, "CALCREF"
+Late( 1 )
+	Result of a MUST_USE function discarded, "LATE"
+Late 1
+	Result of a MUST_USE function discarded, "LATE"
+Ov( 1 )
+	Result of a MUST_USE function discarded, "OV"
+MakeNum( )
+	Result of a MUST_USE type discarded, "MAKENUM"
+r2.Load( )
+	Result of a MUST_USE function discarded, "REC2.LOAD"
+bx.Get( )
+	Result of a MUST_USE function discarded, "Box( of long ).GET"
+deprecated:
+Old1( )
+	Use of a deprecated symbol, "OLD1": use New1
+Old0
+	Use of a deprecated symbol, "OLD0"
+dim as any ptr pf = @Old1
+	Use of a deprecated symbol, "OLD1": use New1
+dim as Rec1 r1
+	Use of a deprecated symbol, "REC1": use Rec2
+x = sizeof( Rec1 )
+	Use of a deprecated symbol, "REC1": use Rec2
+r2.v = 1
+	Use of a deprecated symbol, "REC2.V": use w
+r2.a = r2.b
+	Use of a deprecated symbol, "REC2.A"
+	Use of a deprecated symbol, "REC2.B"
+r2.list( 1 ) = 1
+	Use of a deprecated symbol, "REC2.LIST": array
+r2.u1 = 1
+	Use of a deprecated symbol, "REC2.U1"
+r2.Save( )
+	Use of a deprecated symbol, "REC2.SAVE": method
+.v = 2
+	Use of a deprecated symbol, "REC2.V": use w
+x = cint( @cast( Rec2 ptr, 0 )->v )
+	Use of a deprecated symbol, "REC2.V": use w
+dim as Color c
+	Use of a deprecated symbol, "COLOR": enum
+x = QUICK
+	Use of a deprecated symbol, "MODE.QUICK": use FAST
+x = Mode.SLOW
+	Use of a deprecated symbol, "MODE.SLOW"
+dim as OldName n
+	Use of a deprecated symbol, "OLDNAME": renamed
+bx.v = 1
+	Use of a deprecated symbol, "Box( of long ).V": field
+x = OldUser( 0 )
+	Use of a deprecated symbol, "OLDUSER"
+both:
+Both( )
+	Use of a deprecated symbol, "BOTH": message from a const
+	Result of a MUST_USE function discarded, "BOTH"
+Greater( 1, 2 )
+	Use of a deprecated symbol, "Greater": use iif
+	Result of a MUST_USE function discarded, "Greater"
+Greater( of long )( 1, 2 )
+	Use of a deprecated symbol, "Greater": use iif
+	Result of a MUST_USE function discarded, "Greater"
+dim as OldBox( of long ) ob
+	Use of a deprecated symbol, "OldBox": use Box
+ob.Clone( )
+	Result of a MUST_USE type discarded, "OldBox( of long ).CLONE"

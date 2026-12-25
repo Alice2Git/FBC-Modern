@@ -451,6 +451,7 @@ private function hOvlProcArgList _
 		procexpr = NULL
 	end if
 
+	symbCheckDeprecated( proc )
 	procexpr = astNewCALL( proc, procexpr )
 
 	'' add to tree
@@ -567,6 +568,7 @@ function cProcArgList _
 		end if
 	end if
 
+	symbCheckDeprecated( proc )
 	procexpr = astNewCALL( proc, ptrexpr )
 
 	params = symbGetProcParams( proc )

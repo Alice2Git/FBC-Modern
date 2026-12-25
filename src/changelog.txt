@@ -1,3 +1,22 @@
+Version 1.20.14
+
+[added]
+- Attributes in front of a declaration: '[must_use]' and
+  '[deprecated( "message" )]', on TYPE / UNION, fields, ENUM and its constants,
+  SUB / FUNCTION and their DECLAREs, generics included. See
+  docs/attributes/attributes.txt.
+  '[must_use]' on a FUNCTION gives warning 55 when its result is discarded,
+  whatever its type; so far only a TYPE could be marked. Using a deprecated
+  symbol gives the new warning 56. An unknown attribute is error 359, one that
+  does not fit what follows it is error 360.
+- __FB_ATTRIBUTES__, 1 in -lang fb and 0 in the other dialects.
+
+[changed]
+- Warning 55 for a virtual call names the method instead of an internal
+  procedure pointer type.
+  Tests: tests/warnings/attributes.bas, tests/errors/attribute-errors.bas,
+  tests/errors/attribute-unclosed.bas, tests/structs/attributes.bas.
+
 Version 1.20.13
 
 [fixed]

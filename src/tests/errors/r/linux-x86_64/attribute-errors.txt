@@ -1,0 +1,52 @@
+=== unknown attribute ===
+	error 359: Unknown attribute, no_such
+=== unknown attribute, after a good one, with arguments ===
+	error 359: Unknown attribute, must_us
+=== must_use on SUB ===
+	error 360: Attribute not allowed on what follows it, MUST_USE
+=== must_use on ENUM ===
+	error 360: Attribute not allowed on what follows it, MUST_USE
+=== must_use on a type alias ===
+	error 360: Attribute not allowed on what follows it, MUST_USE
+=== inside TYPE: field, constructor, destructor, property, operator, static, const, visibility, anonymous UNION, nothing ===
+	error 360: Attribute not allowed on what follows it, MUST_USE
+	error 360: Attribute not allowed on what follows it, DEPRECATED
+	error 360: Attribute not allowed on what follows it, DEPRECATED
+	error 360: Attribute not allowed on what follows it, DEPRECATED
+	error 360: Attribute not allowed on what follows it, DEPRECATED
+	error 360: Attribute not allowed on what follows it, DEPRECATED
+	error 360: Attribute not allowed on what follows it, DEPRECATED
+	error 360: Attribute not allowed on what follows it, DEPRECATED
+	error 360: Attribute not allowed on what follows it, DEPRECATED
+	error 360: Attribute not allowed on what follows it, DEPRECATED
+=== inside ENUM: must_use, nothing ===
+	error 360: Attribute not allowed on what follows it, MUST_USE
+	error 360: Attribute not allowed on what follows it, DEPRECATED
+=== DIM, CONST, assignment, PRINT ===
+	error 360: Attribute not allowed on what follows it, DEPRECATED
+	error 360: Attribute not allowed on what follows it, DEPRECATED
+	error 360: Attribute not allowed on what follows it, DEPRECATED
+	error 360: Attribute not allowed on what follows it, DEPRECATED
+=== NAMESPACE, OPERATOR, CONSTRUCTOR ===
+	error 360: Attribute not allowed on what follows it, DEPRECATED
+	error 360: Attribute not allowed on what follows it, DEPRECATED
+	error 360: Attribute not allowed on what follows it, DEPRECATED
+=== member body of a generic: the attribute goes on the DECLARE ===
+	error 360: Attribute not allowed on what follows it, MUST_USE
+=== statement after THEN ===
+	error 360: Attribute not allowed on what follows it, DEPRECATED
+=== duplicated, in one list and in two ===
+	error 4: Duplicated definition, DEPRECATED
+	error 4: Duplicated definition, DEPRECATED
+=== arguments: not a string, none, two, one for must_use ===
+	error 11: Expected constant string, DEPRECATED
+	error 11: Expected constant string, DEPRECATED
+	error 7: Expected ')', found ','
+	error 66: Expected ']', found '('
+=== missing closing parenthesis, empty list ===
+	error 7: Expected ')', found ']'
+	error 14: Expected identifier, found ']'
+=== parameter ===
+	error 59: Illegal specification, at parameter 1 ([) of a20()
+=== end of file ===
+	error 360: Attribute not allowed on what follows it, DEPRECATED

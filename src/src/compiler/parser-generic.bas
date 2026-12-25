@@ -56,6 +56,7 @@ sub genSaveState( byref st as FB_PARSERSTATE )
 	st.stmttos      = parser.stmt.stk.tos
 	st.procheaderid = parser.procheaderid
 	st.paramreclevel = parser.paramreclevel
+	st.deprecated   = parser.deprecated
 
 	st.astproc      = ast.proc.curr
 	st.astblock     = ast.currblock
@@ -83,6 +84,7 @@ sub genRestoreState( byref st as FB_PARSERSTATE )
 	parser.stmt.cnt     = st.stmtcnt
 	parser.procheaderid = st.procheaderid
 	parser.paramreclevel = st.paramreclevel
+	parser.deprecated   = st.deprecated
 
 	ast.proc.curr   = st.astproc
 	ast.currblock   = st.astblock
@@ -259,6 +261,7 @@ sub genReplayBegin _
 
 	genSaveState( st )
 	parser.paramreclevel = 0
+	parser.deprecated = 0
 
 	'' the replay's symbol lookups must not recycle chains the interrupted
 	'' statement still holds -- see symbChainpoolPush
@@ -407,6 +410,15 @@ sub genReplayEnd( byref st as FB_PARSERSTATE )
 	lexPopCtx( )
 	symbChainpoolPop( )
 	genRestoreState( st )
+end sub
+
+'' Un generic [deprecated] se poate folosi pe el însuși, sau alt cod vechi, fără
+'' avertismente.  De chemat după genReplayBegin( ), care pornește de la 0;
+'' genReplayEnd( ) pune la loc valoarea dinainte.
+private sub hEnterDeprecatedGeneric( byval gensym as FBSYMBOL ptr )
+	if( symbFindAttrib( gensym, FB_ATTRIBID_DEPRECATED ) ) then
+		parser.deprecated += 1
+	end if
 end sub
 
 '' The generic's name as the user wrote it.
@@ -942,6 +954,7 @@ private sub hReplayProcBody _
 	errPushInstLocation( entry->desc, entry->instfile, entry->instline )
 
 	genReplayBegin( st, text, body->srcline, body->srcfile )
+	hEnterDeprecatedGeneric( entry->gensym )
 	genctx2.depth += 1
 	'' cProgram(), not cProcStmtBegin(): the body's statements, its
 	'' compound-statement nesting and its terminator are all ordinary
@@ -1350,6 +1363,7 @@ function genInstantiateType _
 	genctx2.pendalias = genGenericName( gensym )
 
 	genReplayBegin( st, text, gensym->gen.srcline, gensym->gen.srcfile )
+	hEnterDeprecatedGeneric( gensym )
 	genctx2.depth += 1
 	cTypeDecl( FB_SYMBATTRIB_NONE )
 	genctx2.depth -= 1
@@ -1384,6 +1398,11 @@ function genInstantiateType _
 		end if
 		inst->id.alias = ZstrAllocate( len( *src ) )
 		*inst->id.alias = *src
+	end if
+
+	symbCopyAttribs( inst, gensym )
+	if( symbFindAttrib( inst, FB_ATTRIBID_MUSTUSE ) ) then
+		symbSetUDTIsMustUse( inst )
 	end if
 
 	'' the forward reference has served its purpose; point the cache at the real
@@ -1537,6 +1556,7 @@ function genInstantiateProc _
 	errPushInstLocation( descz, @env.inf.name, lexLineNum( ) )
 
 	genReplayBegin( st, text, body->srcline, body->srcfile )
+	hEnterDeprecatedGeneric( gensym )
 	dim as integer is_nested = FALSE
 	dim as FB_SYMBATTRIB attrib = FB_SYMBATTRIB_NONE
 
@@ -1611,6 +1631,8 @@ function genInstantiateProc _
 			*inst->id.alias = *src
 		end if
 	end if
+
+	symbCopyAttribs( inst, gensym )
 
 	if( entry ) then
 		entry->inst = inst
@@ -2705,6 +2727,7 @@ function cGenericProcInferredCall _
 	'' Build the call from the arguments already parsed.  Same sequence
 	'' cProcArgList uses for its pre-defined args; a NULL one takes the
 	'' parameter's default, as for an ordinary call.
+	symbCheckDeprecated( proc )
 	dim as ASTNODE ptr procexpr = astNewCALL( proc, NULL )
 
 	for i as integer = 0 to paramcount-1
