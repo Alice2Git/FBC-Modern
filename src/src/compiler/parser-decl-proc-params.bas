@@ -205,8 +205,8 @@ private function hParamDecl _
 		byval isproto as integer _
 	) as FBSYMBOL ptr
 
-	static as zstring * FB_MAXNAMELEN+1 idTB(0 to FB_MAXARGRECLEVEL-1)
-	static as integer reclevel = 0
+	'' Not STATIC: the type and the default value can come through here again
+	dim as zstring * FB_MAXNAMELEN+1 idbuf
 
 	dim as zstring ptr id = any
 	dim as integer dtype = any, mode = any, attrib = any, dimensions = any
@@ -312,15 +312,14 @@ private function hParamDecl _
 	end select
 
 	''
-	if( reclevel >= FB_MAXARGRECLEVEL ) then
+	if( parser.paramreclevel >= FB_MAXARGRECLEVEL ) then
 		errReport( FB_ERRMSG_RECLEVELTOODEEP )
 		'' error recovery: skip until next ',' or ')' and return a mock param
 		hSkipUntil( CHAR_COMMA )
 		return hMockParam( proc, mode )
 	end if
 
-	id = @idTB(reclevel)
-	*id = ""
+	id = @idbuf
 
 	'' ID (or keyword used as ID)
 	if( readid ) then
@@ -384,7 +383,7 @@ private function hParamDecl _
 			exit function
 		end if
 
-		reclevel += 1
+		parser.paramreclevel += 1
 
 		'' if it's a proto, allow forward types in byref params
 		dim as integer options = FB_SYMBTYPEOPT_DEFAULT
@@ -410,7 +409,7 @@ private function hParamDecl _
 			hComplainIfAbstractClass( dtype, subtype )
 		end if
 
-		reclevel -= 1
+		parser.paramreclevel -= 1
 	else
 		if( fbLangOptIsSet( FB_LANG_OPT_DEFTYPE ) = FALSE ) then
 			errReportNotAllowed( FB_LANG_OPT_DEFTYPE, FB_ERRMSG_DEFTYPEONLYVALIDINLANG )

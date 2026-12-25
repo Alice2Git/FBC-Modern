@@ -55,6 +55,7 @@ sub genSaveState( byref st as FB_PARSERSTATE )
 	st.stmtcnt      = parser.stmt.cnt
 	st.stmttos      = parser.stmt.stk.tos
 	st.procheaderid = parser.procheaderid
+	st.paramreclevel = parser.paramreclevel
 
 	st.astproc      = ast.proc.curr
 	st.astblock     = ast.currblock
@@ -81,6 +82,7 @@ sub genRestoreState( byref st as FB_PARSERSTATE )
 	parser.have_eq_outside_parens = st.have_eq
 	parser.stmt.cnt     = st.stmtcnt
 	parser.procheaderid = st.procheaderid
+	parser.paramreclevel = st.paramreclevel
 
 	ast.proc.curr   = st.astproc
 	ast.currblock   = st.astblock
@@ -243,27 +245,20 @@ private sub hLoadReplayText( byref text as string )
 	lex.ctx->currchar = cuint( INVALID )
 end sub
 
-'' Begin replaying a captured body.
+'' Begin replaying a captured body, until genReplayEnd.
 ''
-'' Returns FALSE if the lexer context stack is exhausted, in which case nothing
-'' was pushed and genReplayEnd must NOT be called.
-function genReplayBegin _
+'' How deep replays nest is limited by -maxinstdepth, checked by the callers
+'' that instantiate; a lambda nests only as deep as it is written.
+sub genReplayBegin _
 	( _
 		byref st as FB_PARSERSTATE, _
 		byref text as string, _
 		byval linenum as integer, _
 		byval srcfile as zstring ptr _
-	) as integer
-
-	'' lex.ctxTB has FB_MAXINCRECLEVEL+1 slots and lexPushCtx does not check;
-	'' every other caller pre-checks its own recursion limit, so this one does
-	'' too rather than relying on the assert there.
-	if( env.includerec >= FB_MAXINCRECLEVEL-1 ) then
-		errReport( FB_ERRMSG_RECLEVELTOODEEP )
-		return FALSE
-	end if
+	)
 
 	genSaveState( st )
+	parser.paramreclevel = 0
 
 	'' the replay's symbol lookups must not recycle chains the interrupted
 	'' statement still holds -- see symbChainpoolPush
@@ -287,9 +282,7 @@ function genReplayBegin _
 		env.inf.name = *srcfile
 		env.inf.incfile = srcfile
 	end if
-
-	function = TRUE
-end function
+end sub
 
 '' TRUE while hReplayUnwind is closing what a broken replay left open.
 dim shared as integer genunwinding
@@ -948,16 +941,15 @@ private sub hReplayProcBody _
 
 	errPushInstLocation( entry->desc, entry->instfile, entry->instline )
 
-	if( genReplayBegin( st, text, body->srcline, body->srcfile ) ) then
-		genctx2.depth += 1
-		'' cProgram(), not cProcStmtBegin(): the body's statements, its
-		'' compound-statement nesting and its terminator are all ordinary
-		'' parsing, and re-implementing that loop here would only let it drift
-		'' out of step with the real one.
-		cProgram( )
-		genctx2.depth -= 1
-		genReplayEnd( st )
-	end if
+	genReplayBegin( st, text, body->srcline, body->srcfile )
+	genctx2.depth += 1
+	'' cProgram(), not cProcStmtBegin(): the body's statements, its
+	'' compound-statement nesting and its terminator are all ordinary
+	'' parsing, and re-implementing that loop here would only let it drift
+	'' out of step with the real one.
+	cProgram( )
+	genctx2.depth -= 1
+	genReplayEnd( st )
 
 	errPopInstLocation( )
 
@@ -1357,12 +1349,11 @@ function genInstantiateType _
 	dim as zstring ptr savedpend = genctx2.pendalias
 	genctx2.pendalias = genGenericName( gensym )
 
-	if( genReplayBegin( st, text, gensym->gen.srcline, gensym->gen.srcfile ) ) then
-		genctx2.depth += 1
-		cTypeDecl( FB_SYMBATTRIB_NONE )
-		genctx2.depth -= 1
-		genReplayEnd( st )
-	end if
+	genReplayBegin( st, text, gensym->gen.srcline, gensym->gen.srcfile )
+	genctx2.depth += 1
+	cTypeDecl( FB_SYMBATTRIB_NONE )
+	genctx2.depth -= 1
+	genReplayEnd( st )
 
 	genctx2.pendalias = savedpend
 
@@ -1545,34 +1536,33 @@ function genInstantiateProc _
 
 	errPushInstLocation( descz, @env.inf.name, lexLineNum( ) )
 
-	if( genReplayBegin( st, text, body->srcline, body->srcfile ) ) then
-		dim as integer is_nested = FALSE
-		dim as FB_SYMBATTRIB attrib = FB_SYMBATTRIB_NONE
+	genReplayBegin( st, text, body->srcline, body->srcfile )
+	dim as integer is_nested = FALSE
+	dim as FB_SYMBATTRIB attrib = FB_SYMBATTRIB_NONE
 
-		'' Give the prototype the same default visibility cProcStmtBegin will
-		'' give the body.  Without this the two differ in PUBLIC/PRIVATE, do not
-		'' match as prototype-and-definition, and the body is reported as a
-		'' duplicate.
-		if( env.opt.procpublic ) then
-			attrib or= FB_SYMBATTRIB_PUBLIC
-		else
-			attrib or= FB_SYMBATTRIB_PRIVATE
-		end if
-
-		genctx2.depth += 1
-
-		'' Skip the kind keyword the replay text starts with.
-		'' lexGetToken() first, to prime the lexer: skipping before the current
-		'' token has been read leaves the keyword in place, and cProcHeader then
-		'' tries to use 'function' itself as the procedure name.
-		if( lexGetToken( ) = body->kindtk ) then
-			lexSkipToken( LEXCHECK_POST_SUFFIX )
-		end if
-
-		hdrproc = cProcHeader( attrib, 0, is_nested, FB_PROCOPT_ISPROTO, body->kindtk )
-		genctx2.depth -= 1
-		genReplayEnd( st )
+	'' Give the prototype the same default visibility cProcStmtBegin will
+	'' give the body.  Without this the two differ in PUBLIC/PRIVATE, do not
+	'' match as prototype-and-definition, and the body is reported as a
+	'' duplicate.
+	if( env.opt.procpublic ) then
+		attrib or= FB_SYMBATTRIB_PUBLIC
+	else
+		attrib or= FB_SYMBATTRIB_PRIVATE
 	end if
+
+	genctx2.depth += 1
+
+	'' Skip the kind keyword the replay text starts with.
+	'' lexGetToken() first, to prime the lexer: skipping before the current
+	'' token has been read leaves the keyword in place, and cProcHeader then
+	'' tries to use 'function' itself as the procedure name.
+	if( lexGetToken( ) = body->kindtk ) then
+		lexSkipToken( LEXCHECK_POST_SUFFIX )
+	end if
+
+	hdrproc = cProcHeader( attrib, 0, is_nested, FB_PROCOPT_ISPROTO, body->kindtk )
+	genctx2.depth -= 1
+	genReplayEnd( st )
 
 	errPopInstLocation( )
 

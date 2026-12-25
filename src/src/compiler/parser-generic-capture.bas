@@ -118,7 +118,7 @@ private function hAddTok _
 end function
 
 '' Is the TYPE|UNION at the current token opening an inner UDT, rather than
-'' naming a field?
+'' naming a field or declaring a type alias?
 ''
 '' This mirrors hTypeBody() in parser-decl-struct.bas exactly -- if the two
 '' disagree, capture consumes the wrong number of tokens and every declaration
@@ -137,9 +137,10 @@ private function hIsInnerUdtOpen( ) as integer
 	case FB_TK_AS
 		return FALSE
 
-	'' otherwise a named nested TYPE|UNION
+	'' otherwise a named nested TYPE|UNION, unless it is a type alias:
+	'' 'type id as ...'
 	case else
-		return TRUE
+		return (lexGetLookAhead( 2, GENTOK_FLAGS ) <> FB_TK_AS)
 	end select
 end function
 

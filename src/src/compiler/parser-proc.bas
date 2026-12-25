@@ -10,18 +10,22 @@
 #include once "ast.bi"
 
 '' [ALIAS "id"]
-function cAliasAttribute( ) as zstring ptr
-	static as zstring * FB_MAXNAMELEN+1 aliasid
-
+''
+'' Returns aliasid, or NULL without an alias.  aliasid must have room for
+'' FB_MAXNAMELEN+1 characters.  It is the caller's, and local to it: what comes
+'' after the alias (parameters, EXTENDS, AS) can instantiate a generic, whose
+'' body can have aliases of its own.
+function cAliasAttribute( byval aliasid as zstring ptr ) as zstring ptr
 	if( lexGetToken( ) = FB_TK_ALIAS ) then
 		lexSkipToken( LEXCHECK_POST_SUFFIX )
 
 		if( lexGetClass( ) = FB_TKCLASS_STRLITERAL ) then
-			aliasid = *lexGetText( )
+			'' a string literal can be longer than a name
+			*aliasid = left( *lexGetText( ), FB_MAXNAMELEN )
 			lexSkipToken( )
 
-			if( len( aliasid ) > 0 ) then
-				function = @aliasid
+			if( len( *aliasid ) > 0 ) then
+				function = aliasid
 			else
 				errReport( FB_ERRMSG_EMPTYALIASSTRING )
 			end if
@@ -1086,6 +1090,7 @@ function cProcHeader _
 	'' names a generic, and a static buffer was silently overwritten by the
 	'' instantiated type's own member prototypes.  See PARSERCTX.procheaderid.
 	dim as zstring ptr pid = @parser.procheaderid
+	dim as zstring * FB_MAXNAMELEN+1 aliasid
 	dim as zstring ptr palias = any
 	dim as FBSYMBOL ptr head_proc = any, proc = any, parent = any, subtype = any
 	dim as FBSYMBOL ptr param = any
@@ -1344,7 +1349,7 @@ function cProcHeader _
 	end if
 
 	'' [ALIAS "id"]
-	palias = cAliasAttribute( )
+	palias = cAliasAttribute( @aliasid )
 
 	'' If this is a proc body (not a proto), then we'll open a new scope
 	'' with astProcBegin(), and additionally we may have to re-open the

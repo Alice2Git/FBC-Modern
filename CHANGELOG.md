@@ -5,7 +5,7 @@ Versiunea FBC-Modern e în `src/src/compiler/fb.bi` (`FB_VER_MAJOR` / `FB_VER_MI
 Lista completă, în engleză, e în `src/changelog.txt`. Compilatoarele gata făcute din `toolchains/`
 arată versiunea cu care au fost reconstruite ultima dată.
 
-## 1.20.10 — 2026-12-25
+## 1.20.12 — 2026-12-25
 
 Reparat
 - Compilarea nu mai durează zeci de secunde când sursa are operatori generici globali și multe
@@ -18,6 +18,33 @@ Reparat
   error 340 la `F( 1, 2, 3.5 )`, iar un `operator +` pe `Box( of T )`, cu `Box` declarat mai jos, nu era
   găsit (error 20).
 - Test: `src/tests/generics/infer-later-types.bas`.
+- Compilatoarele din `toolchains/` nu au fost reconstruite.
+
+## 1.20.11 — 2026-12-25
+
+Reparat
+- Un alias de tip merge în corpul unui TYPE sau UNION generic: `type Elem as T`. Înainte era luat drept
+  începutul unui TYPE imbricat și dădea error 338, „Unbalanced block in generic body”.
+- Instanțierile pornite una din corpul celeilalte merg până la limita documentată, `-maxinstdepth`
+  (implicit 64). La 17 compilatorul cădea cu segfault, iar când lanțul trecea prin parametrii metodelor
+  se oprea după 8, cu error 27. Stiva de contexte a lexerului crește acum la cerere.
+- Un generic instanțiat dintr-un fișier inclus prin 15 niveluri de `#include` nu mai dă error 27.
+- Teste: `src/tests/generics/type-alias-in-body.bas`, `src/tests/generics/deep-instantiation.bas`.
+- Compilatoarele din `toolchains/` nu au fost reconstruite.
+
+## 1.20.9 — 2026-12-25
+
+Reparat
+- O declarație își păstrează numele când tipul sau o expresie din ea instanțiază un generic chiar
+  acolo. `b2 as Box( of long )` declara un câmp cu numele ultimului câmp din `Box`: error 18 la
+  `r.b2`, iar două astfel de câmpuri dădeau error 4. La fel la CONST, la constantele unui ENUM și, dacă
+  genericul are membri statici, la DIM.
+- Dimensiunile unui array rămân ale lui. O limită care instanțiază un generic cu câmpuri array,
+  `c( 0 to sizeof( Box( of long ) ) ) as byte`, oprea compilatorul cu segfault.
+- ALIAS-ul unei proceduri, al unui TYPE cu EXTENDS sau al unei variabile EXTERN nu mai e înlocuit cu cel
+  al unei metode din corpul genericului; înainte ieșea o eroare de link sau un nume greșit în codul
+  obiect, fără niciun mesaj.
+- Test: `src/tests/generics/instantiate-in-declaration.bas`.
 - Compilatoarele din `toolchains/` nu au fost reconstruite.
 
 ## 1.20.8 — 2026-12-25
@@ -51,6 +78,17 @@ Reparat
 - Variabilele locale se văd tot numai prin lista de capturi.
 - Teste: `src/tests/generics/lambda-local-type.bas`, `src/tests/errors/lambda-local-type-errors.bas`.
 - Compilatoarele din `toolchains/` nu au fost reconstruite.
+
+## 1.20.5 — 2026-12-24
+
+Reparat
+- `-mt` pe Windows: runtime-ul nu mai schimbă `GetLastError`. Datele pe fir se citesc cu
+  `TlsGetValue`, care pune codul de eroare pe 0, așa că un șir temporar sau, cu `-exx`, simpla ieșire
+  dintr-o procedură între un apel API eșuat și `GetLastError` / `WSAGetLastError` pierdea codul.
+  Găsit în NetKit, unde cu `-exx -mt` 15 teste primeau „eroare Windows (cod 0)”.
+- Test: `src/tests/threads/last-error.bas`.
+- `libfbmt.a` din `toolchains/fbc-modern-windows` (64 și 32 de biți) are reparația. Compilatoarele nu
+  au fost reconstruite (schimbarea e doar în runtime), deci arată încă 1.20.4.
 
 ## 1.20.4 — 2026-12-24
 

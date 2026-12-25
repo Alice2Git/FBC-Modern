@@ -20,7 +20,20 @@
 	#define FB_TLSALLOC(key)      key = TlsAlloc( )
 	#define FB_TLSFREE(key)       TlsFree( (key) )
 	#define FB_TLSSET(key,value)  TlsSetValue( (key), (LPVOID)(value) )
-	#define FB_TLSGET(key)        TlsGetValue( (key) )
+	#define FB_TLSGET(key)        hTlsGet( (key) )
+
+	/* TlsGetValue() sets the last error to 0 on success. The runtime reads its
+	   per-thread data in places where the user doesn't expect any API call (on
+	   leaving a procedure with -exx, on a string temporary), and that must not
+	   lose the error code of the user's own API call. */
+	static __inline__ LPVOID hTlsGet( DWORD key )
+	{
+		DWORD err = GetLastError( );
+		LPVOID value = TlsGetValue( key );
+		if( err != 0 )
+			SetLastError( err );
+		return value;
+	}
 #else
 	#define FB_TLSENTRY           uintptr_t
 	#define FB_TLSALLOC(key)      key = NULL
