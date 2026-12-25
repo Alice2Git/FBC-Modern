@@ -636,7 +636,9 @@ private function hCheckProcTypeParams( byval gensym as FBSYMBOL ptr ) as integer
 		lexEatToken( @id )
 		count += 1
 
-		if( prm = NULL ) then
+		'' too many?  Not 'prm = NULL': the last placeholder's .next is the
+		'' symbol declared after the generic (see hTypeParamIndex).
+		if( count > gensym->gen.paramcount ) then
 			errReportEx( FB_ERRMSG_TYPEPARAMMISMATCH, genGenericName( gensym ) )
 			return FALSE
 		end if

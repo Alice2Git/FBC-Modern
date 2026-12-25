@@ -5,6 +5,21 @@ Versiunea FBC-Modern e în `src/src/compiler/fb.bi` (`FB_VER_MAJOR` / `FB_VER_MI
 Lista completă, în engleză, e în `src/changelog.txt`. Compilatoarele gata făcute din `toolchains/`
 arată versiunea cu care au fost reconstruite ultima dată.
 
+## 1.20.12 — 2026-12-25
+
+Reparat
+- Compilarea nu mai durează zeci de secunde când sursa are operatori generici globali și multe
+  declarații după ei. `#include once "GlKit.bi"` cu `-mt -r`: 33 s înainte, 0,6 s acum; un test
+  xSmartPtr cu TryKit: 26 s înainte, 0,4 s acum. La fiecare operație binară, numele de tipuri din
+  antetul operatorului erau căutate printre parametrii de tip, iar căutarea nu se oprea la ultimul:
+  continua prin toate simbolurile globale declarate după generic (headerele OpenGL și Windows).
+- Din aceeași cauză, un tip declarat după generic și folosit în antetul lui trecea drept parametru de
+  tip. `F( of T )( byval a as T, byval b as Real, byval c as Real )`, cu `Real` declarat mai jos, dădea
+  error 340 la `F( 1, 2, 3.5 )`, iar un `operator +` pe `Box( of T )`, cu `Box` declarat mai jos, nu era
+  găsit (error 20).
+- Test: `src/tests/generics/infer-later-types.bas`.
+- Compilatoarele din `toolchains/` nu au fost reconstruite.
+
 ## 1.20.11 — 2026-12-25
 
 Reparat

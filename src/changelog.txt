@@ -1,3 +1,18 @@
+Version 1.20.12
+
+[fixed]
+- Compiling took tens of seconds with generic global operators followed by many
+  declarations: 33 s for '#include once "GlKit.bi"', now 0.6 s. For each binary
+  operation the type names in the operator's header were looked up among its
+  type parameters, and the lookup did not stop at the last one: it went on
+  through every global symbol declared after the generic.
+- For the same reason a type declared after a generic and named in its header
+  was taken for a type parameter. 'F( of T )( byval a as T, byval b as Real,
+  byval c as Real )' with REAL declared later was error 340 at
+  'F( 1, 2, 3.5 )', and a generic 'operator +' on 'Box( of T )' with BOX
+  declared later was not found, error 20.
+  Test: tests/generics/infer-later-types.bas.
+
 Version 1.20.11
 
 [fixed]
