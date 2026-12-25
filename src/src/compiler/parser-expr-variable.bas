@@ -29,6 +29,14 @@ private function hIndexExpr( ) as ASTNODE ptr
 end function
 
 private function hCheckIntegerIndex( byval expr as ASTNODE ptr ) as ASTNODE ptr
+	'' 'arr()' nu e un index, nici dacă elementele sunt integer
+	if( astIsNIDXARRAY( expr ) ) then
+		errReport( FB_ERRMSG_INVALIDARRAYINDEX, TRUE )
+		astDelTree( expr )
+		'' error recovery: fake an expr
+		return astNewCONSTi( 0 )
+	end if
+
 	'' if index isn't an integer, convert
 	select case( typeGet( astGetDataType( expr ) ) )
 	case FB_DATATYPE_INTEGER

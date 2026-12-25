@@ -100,6 +100,11 @@ function astNewUOP _
 		exit function
 	end if
 
+	'' 'arr()' nu e o valoare, vezi astNewBOP()
+	if( astIsNIDXARRAY( o ) ) then
+		exit function
+	end if
+
 	'' tipurile SIMD built-in (__m128 & co.)
 	n = astNewSimdUOP( op, o )
 	if( n ) then

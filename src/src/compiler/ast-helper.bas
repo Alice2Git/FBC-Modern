@@ -763,6 +763,14 @@ function astBuildMultiDeref _
 		byval subtype as FBSYMBOL ptr _
 	) as ASTNODE ptr
 
+	'' '*arr()' cu un tablou de pointeri: 'arr()' nu e un pointer
+	if( astIsNIDXARRAY( expr ) ) then
+		errReport( FB_ERRMSG_EXPECTEDPOINTER, TRUE )
+		astDelTree( expr )
+		'' error recovery: fake a node
+		return astNewCONSTi( 0 )
+	end if
+
 	do while( cnt > 0 )
 		if( typeIsPtr( dtype ) = FALSE ) then
 			'' a generic 'operator *' first has to be instantiated for this UDT
@@ -1068,6 +1076,11 @@ function astBuildArrayBound _
 	'' of course, not when evaluated at compile-time)
 	errPushParamLocation( NULL, tk, 2, "dimension" )
 	dimexpr = astNewCONV( FB_DATATYPE_INTEGER, NULL, dimexpr )
+	if( dimexpr = NULL ) then
+		errReport( FB_ERRMSG_PARAMTYPEMISMATCHAT )
+		'' error recovery: fake an expr
+		dimexpr = astNewCONSTi( 1 )
+	end if
 	errPopParamLocation( )
 
 	'' Try to evaluate l/ubound( array, dimension ) at compile-time

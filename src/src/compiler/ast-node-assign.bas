@@ -260,6 +260,11 @@ function astCheckASSIGN _
 
 	function = FALSE
 
+	'' 'arr()' nu e o valoare, vezi astNewBOP()
+	if( astIsNIDXARRAY( r ) ) then
+		exit function
+	end if
+
 	ldfull = astGetFullType( l )
 	rdfull = astGetFullType( r )
 	ldtype = typeGet( ldfull )
@@ -398,6 +403,12 @@ function astCheckByrefAssign _
 		byval lsubtype as FBSYMBOL ptr, _
 		byval r as ASTNODE ptr _
 	) as integer
+
+	'' nici referință la 'arr()' nu se poate lua
+	if( astIsNIDXARRAY( r ) ) then
+		return FALSE
+	end if
+
 	function = (typeCalcMatch( ldtype, lsubtype, FB_PARAMMODE_BYREF, r->dtype, r->subtype ) > FB_OVLPROC_NO_MATCH)
 end function
 
@@ -501,10 +512,17 @@ function astNewASSIGN _
 		exit function
 	end if
 
+	'' 'arr() = 1'
+	if( astIsNIDXARRAY( l ) ) then
+		exit function
+	end if
+
 	'' vector SIMD = vector SIMD: copiere de 16 bytes cu o singură instrucțiune
-	n = astNewSimdASSIGN( l, r, options )
-	if( n ) then
-		return n
+	if( astIsNIDXARRAY( r ) = FALSE ) then
+		n = astNewSimdASSIGN( l, r, options )
+		if( n ) then
+			return n
+		end if
 	end if
 
 	ldfull = astGetFullType( l )
@@ -567,6 +585,13 @@ function astNewASSIGN _
 				return NULL
 			end if
 		end if
+	end if
+
+	'' 'l = arr()' merge numai cu un operator let care ia un tablou, tratat mai
+	'' sus.  Verificarea trebuie făcută înainte de ramurile pentru string-uri și
+	'' UDT-uri: copierea unui UDT din 'arr()' făcea compilatorul să cadă.
+	if( astIsNIDXARRAY( r ) ) then
+		exit function
 	end if
 
 	'' 2nd) implicit casting op overloading
@@ -775,12 +800,6 @@ function astNewASSIGN _
 		if( hCheckConstAndPointerOps( l, ldfull, r, rdfull ) = FALSE ) then
 			exit function
 		end if
-	end if
-
-	'' arrays can't be converted, so don't allow if it wasn't already
-	'' handled as a UDT let operation
-	if( astIsNIDXARRAY( r ) ) then
-		exit function
 	end if
 
 	'' convert types if needed

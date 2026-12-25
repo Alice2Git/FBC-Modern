@@ -2941,6 +2941,9 @@ function rtlToStr _
 		'' Convert pointer to uinteger
 		if( typeIsPtr( dtype ) ) then
 			expr = astNewCONV( FB_DATATYPE_UINT, NULL, expr )
+			if( expr = NULL ) then
+				exit function
+			end if
 			dtype = astGetDatatype( expr )
 		end if
 
@@ -3043,6 +3046,9 @@ function rtlToWstr _
 		'' Convert pointer to uinteger
 		if( typeIsPtr( dtype ) ) then
 			expr = astNewCONV( FB_DATATYPE_UINT, NULL, expr )
+			if( expr = NULL ) then
+				exit function
+			end if
 			dtype = astGetDatatype( expr )
 		end if
 
@@ -3548,6 +3554,11 @@ function rtlStrChr _
 		'' convert to int as chr() is a varargs function
 		case else
 			expr = astNewCONV( FB_DATATYPE_INTEGER, NULL, expr )
+			'' de ex. 'chr( arr() )'.  Un argument NULL ar fi luat drept unul lipsă.
+			if( expr = NULL ) then
+				errReportEx( FB_ERRMSG_PARAMTYPEMISMATCHAT, "at parameter: " + str( i+1 ) )
+				exit function
+			end if
 		end select
 
 		if( astNewARG( proc, expr, FB_DATATYPE_INTEGER ) = NULL ) then

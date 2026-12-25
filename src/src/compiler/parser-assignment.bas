@@ -440,7 +440,7 @@ function cAssignmentOrPtrCall _
 	end if
 
 	if( expr <> NULL ) then
-		select case astGetDataType( expr )
+		select case iif( astIsNIDXARRAY( expr ), FB_DATATYPE_INVALID, astGetDataType( expr ) )
 		case FB_DATATYPE_STRUCT
 			if( symbGetUDTIsUnion( astGetSubtype( expr ) ) or _
 			    symbGetUDTHasAnonUnion( astGetSubtype( expr ) ) ) then

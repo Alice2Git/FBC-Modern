@@ -2261,6 +2261,15 @@ private sub cAutoVarDecl( byval baseattrib as FB_SYMBATTRIB )
 			end if
 		end if
 
+		'' 'var x = arr()': 'arr()' nu e o valoare
+		'' (la BYREF verifică hCheckAndBuildByrefInitializer())
+		if( (is_byref = FALSE) and astIsNIDXARRAY( expr ) ) then
+			errReport( FB_ERRMSG_INVALIDDATATYPES, TRUE )
+			'' error recovery: create a fake expression
+			astDelTree( expr )
+			expr = astNewCONSTi( 0 )
+		end if
+
 		'' Determine var's dtype based on the initializer expression
 		var dtype = expr->dtype
 		var subtype = expr->subtype

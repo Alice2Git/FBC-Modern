@@ -1,0 +1,129 @@
+=== operatori binari ===
+	error 20: Type mismatch
+	error 20: Type mismatch
+	error 20: Type mismatch
+	error 20: Type mismatch
+	error 20: Type mismatch
+	error 20: Type mismatch
+	error 20: Type mismatch
+	error 20: Type mismatch
+	error 20: Type mismatch
+	error 20: Type mismatch
+	error 20: Type mismatch
+	error 20: Type mismatch
+	error 20: Type mismatch
+	error 20: Type mismatch
+	error 20: Type mismatch
+	error 20: Type mismatch
+	error 20: Type mismatch
+	error 20: Type mismatch
+	error 20: Type mismatch
+=== operatori unari ===
+	error 20: Type mismatch
+	error 20: Type mismatch
+	error 20: Type mismatch
+	error 20: Type mismatch
+	error 24: Invalid data types
+	error 24: Invalid data types
+	error 28: Expected pointer
+	error 24: Invalid data types, for @ or VARPTR
+=== conversii ===
+	error 20: Type mismatch, before ')'
+	error 20: Type mismatch, before ')'
+	error 20: Type mismatch, before ')'
+	error 28: Expected pointer, before ')'
+	error 24: Invalid data types
+	error 58: Type mismatch, at parameter: 1
+	error 58: Type mismatch, at parameter: 2
+	error 24: Invalid data types, for STRPTR
+=== initializare ===
+	error 24: Invalid data types
+	error 24: Invalid data types
+	error 24: Invalid data types
+	error 24: Invalid data types
+	error 24: Invalid data types
+	error 24: Invalid data types
+	error 24: Invalid data types
+	error 24: Invalid data types
+	error 24: Invalid data types
+	error 24: Invalid data types
+	error 24: Invalid data types
+	error 24: Invalid data types
+	error 24: Invalid data types
+	error 24: Invalid data types, before '}'
+	error 24: Invalid data types
+	error 24: Invalid data types
+	error 24: Invalid data types
+	error 24: Invalid data types
+	error 24: Invalid data types
+=== atribuire ===
+	error 181: Invalid assignment/conversion
+	error 181: Invalid assignment/conversion
+	error 181: Invalid assignment/conversion
+	error 181: Invalid assignment/conversion
+	error 181: Invalid assignment/conversion
+	error 181: Invalid assignment/conversion
+	error 181: Invalid assignment/conversion
+	error 181: Invalid assignment/conversion
+	error 181: Invalid assignment/conversion
+	error 181: Invalid assignment/conversion
+	error 20: Type mismatch
+	error 20: Type mismatch
+	error 20: Type mismatch
+	error 20: Type mismatch
+=== index si limite ===
+	error 151: Invalid array index, before ')'
+	error 151: Invalid array index, before ')'
+	error 151: Invalid array index, before ')'
+	error 151: Invalid array index
+	error 151: Invalid array index
+	error 24: Invalid data types, before ')'
+	error 24: Invalid data types, before ')'
+	error 58: Type mismatch, at parameter 2 (dimension) of LBOUND
+=== iif ===
+	error 24: Invalid data types
+	error 24: Invalid data types
+	error 24: Invalid data types
+	error 24: Invalid data types
+	error 24: Invalid data types
+	error 24: Invalid data types
+	error 24: Invalid data types
+=== return si function = ===
+	error 181: Invalid assignment/conversion
+	error 181: Invalid assignment/conversion
+	error 181: Invalid assignment/conversion
+	error 181: Invalid assignment/conversion
+	error 181: Invalid assignment/conversion
+	error 181: Invalid assignment/conversion
+	error 318: Type mismatch in byref function result assignment
+	error 318: Type mismatch in byref function result assignment
+=== select case ===
+	error 24: Invalid data types
+	error 24: Invalid data types
+	error 24: Invalid data types
+	error 24: Invalid data types
+	error 24: Invalid data types
+	error 24: Invalid data types
+	error 24: Invalid data types
+	error 24: Invalid data types
+	error 24: Invalid data types
+	error 24: Invalid data types
+=== if, while, do, for, with, on ===
+	error 24: Invalid data types, found 'then'
+	error 24: Invalid data types, found 'then'
+	error 20: Type mismatch, found 'then'
+	error 24: Invalid data types
+	error 24: Invalid data types
+	error 24: Invalid data types
+	error 198: Missing overloaded operator: let, before 'to'
+	error 198: Missing overloaded operator: let
+	error 24: Invalid data types
+	error 20: Type mismatch, before 'goto'
+=== print, poke, cva_arg ===
+	error 24: Invalid data types
+	error 58: Type mismatch, at parameter 1 of Z.operator.cast() byref as zstring
+	error 24: Invalid data types
+	error 24: Invalid data types, found ','
+	error 24: Invalid data types, found ')'
+	error 24: Invalid data types, found ','
+=== folosiri valide, fara eroare ===

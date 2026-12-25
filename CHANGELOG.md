@@ -5,6 +5,22 @@ Versiunea FBC-Modern e în `src/src/compiler/fb.bi` (`FB_VER_MAJOR` / `FB_VER_MI
 Lista completă, în engleză, e în `src/changelog.txt`. Compilatoarele gata făcute din `toolchains/`
 arată versiunea cu care au fost reconstruite ultima dată.
 
+## 1.20.13 — 2026-12-25
+
+Reparat
+- `arr()` (tablou fără index) folosit ca valoare e eroare de compilare. `print arr() + 1` făcea
+  compilatorul să cadă, iar `dim x as long = arr()` compila fără niciun mesaj. La fel pățeau operatorii
+  unari, `abs` / `sqr` și conversiile, `iif`, `select case`, `return`, `if` / `while` / `do`, `with`,
+  `on ... goto`, indicii și limitele de tablou, `*parr()`, `new T( arr() )` și atribuirea unui UDT
+  (`u = uarr()`, `arr() = 1`).
+- La fel `chr( arr() )`, `print zarr()` cu un tablou dintr-un tip care extinde `zstring`,
+  `lbound( a, arr() )`, `poke` / `peek` și `cva_arg`.
+- Rămân valide: parametrii tablou, `lbound` / `ubound`, `erase`, `redim`, `sizeof` / `typeof`,
+  `get` / `put` și un constructor, `operator let` sau `operator +=` care ia un tablou.
+- Test: `src/tests/errors/array-value-errors.bas`.
+- `fbc64.exe` și `fbc32.exe` din `toolchains/fbc-modern-windows` sunt reconstruite la 1.20.13.
+  Compilatorul Linux nu e reconstruit.
+
 ## 1.20.12 — 2026-12-25
 
 Reparat

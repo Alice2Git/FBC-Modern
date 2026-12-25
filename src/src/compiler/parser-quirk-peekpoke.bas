@@ -46,6 +46,14 @@ private function hOptionalTypeAndFirstExpr _
 		subtype  = NULL
 	end if
 
+	'' 'arr()' nu e o adresă
+	if( astIsNIDXARRAY( expr ) ) then
+		errReport( FB_ERRMSG_INVALIDDATATYPES )
+		astDelTree( expr )
+		'' error recovery: fake an expr
+		expr = astNewCONSTi( 0 )
+	end if
+
 	function = expr
 end function
 

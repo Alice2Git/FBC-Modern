@@ -753,6 +753,11 @@ function astBuildBranch _
 		return NULL
 	end if
 
+	'' 'if arr() then': 'arr()' nu e o valoare, vezi astNewBOP()
+	if( astIsNIDXARRAY( expr ) ) then
+		return NULL
+	end if
+
 	'' Optimize here already to ensure the toplevel BOP is final and can be
 	'' relied upon for x86 flag assumptions below
 	expr = astOptimizeTree( expr )

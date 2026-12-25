@@ -872,6 +872,13 @@ function cAddrOfExpression( ) as ASTNODE ptr
 
 		case else
 			errReportEx( FB_ERRMSG_INVALIDDATATYPES, "for STRPTR" )
+			'' error recovery: lui 'arr()' nu i se poate lua adresa, deci
+			'' se continuă cu un string literal
+			if( astIsNIDXARRAY( expr ) ) then
+				astDelTree( expr )
+				expr = astNewCONSTstr( "" )
+				dtype = FB_DATATYPE_CHAR
+			end if
 		end select
 
 		'' varlen? do: *cast( [const] zstring const ptr ptr, @expr )

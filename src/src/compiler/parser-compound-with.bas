@@ -84,8 +84,9 @@ sub cWithStmtBegin( )
 		'' error recovery: fake a var
 		expr = astNewVAR( symbAddTempVar( FB_DATATYPE_INTEGER ) )
 	else
-		'' not an UDT?
-		if( typeGetDtAndPtrOnly( astGetFullType( expr ) ) <> FB_DATATYPE_STRUCT ) then
+		'' not an UDT? (nor is an array of UDTs)
+		if( (typeGetDtAndPtrOnly( astGetFullType( expr ) ) <> FB_DATATYPE_STRUCT) or _
+		    astIsNIDXARRAY( expr ) ) then
 			errReport( FB_ERRMSG_INVALIDDATATYPES )
 			expr = astNewVAR( symbAddTempVar( FB_DATATYPE_INTEGER ) )
 		else

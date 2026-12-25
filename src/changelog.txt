@@ -1,3 +1,18 @@
+Version 1.20.13
+
+[fixed]
+- 'arr()' (an array without an index) used as a value is a compile error.
+  'print arr() + 1' crashed fbc, and 'dim x as long = arr()' compiled without
+  any message. The same happened with unary operators, math functions and
+  conversions, iif( ), SELECT CASE, RETURN, IF / WHILE / DO, WITH,
+  ON ... GOTO, array indices and bounds, '*parr()', 'new T( arr() )' and UDT
+  assignments ('u = uarr()', 'arr() = 1').
+- So are 'chr( arr() )', 'print zarr()' with an array of a type extending
+  ZSTRING, 'lbound( a, arr() )', PEEK / POKE and cva_arg( ).
+  Array parameters, lbound / ubound, ERASE, REDIM, sizeof / typeof, GET / PUT
+  and a constructor, operator LET or operator += taking an array are unchanged.
+  Test: tests/errors/array-value-errors.bas.
+
 Version 1.20.12
 
 [fixed]

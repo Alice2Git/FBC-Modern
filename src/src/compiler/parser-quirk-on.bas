@@ -38,7 +38,8 @@ private function cGOTBStmt _
 	'' This means: minval = 1, maxval = labelcount.
 
 	'' convert to uinteger if needed
-	if( astGetDataType( expr ) <> FB_DATATYPE_UINT ) then
+	'' (astNewCONV() respinge și un 'arr()' de uinteger)
+	if( (astGetDataType( expr ) <> FB_DATATYPE_UINT) or astIsNIDXARRAY( expr ) ) then
 		expr = astNewCONV( FB_DATATYPE_UINT, NULL, expr )
 		if( expr = NULL ) then
 			errReport( FB_ERRMSG_TYPEMISMATCH, TRUE )

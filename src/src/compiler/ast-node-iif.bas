@@ -176,6 +176,12 @@ function astNewIIF _
 		exit function
 	end if
 
+	'' 'arr()' nu e o valoare, vezi astNewBOP().  Condiția o verifică
+	'' astBuildBranch().
+	if( astIsNIDXARRAY( truexpr ) or astIsNIDXARRAY( falsexpr ) ) then
+		exit function
+	end if
+
 	'' Constant condition?
 	if( astIsCONST( condexpr ) ) then
 		'' Note: maybe the type checks should be done for this too,

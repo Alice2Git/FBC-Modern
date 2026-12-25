@@ -320,6 +320,12 @@ function astTryOvlStringCONV( byref expr as ASTNODE ptr ) as integer
 
 	assert( expr )
 
+	'' 'arr()' nu e o valoare, vezi astNewBOP().  Rămâne neschimbat, iar eroarea o
+	'' dă apelantul: apelul cast-ului ar eșua și expr ar deveni NULL.
+	if( astIsNIDXARRAY( expr ) ) then
+		return FALSE
+	end if
+
 	if( astGetDataType( expr ) = FB_DATATYPE_STRUCT ) then
 		sym = astGetSubType( expr )
 
@@ -363,6 +369,12 @@ function astNewCONV _
 
 	if( perrmsg ) then
 		*perrmsg = FB_ERRMSG_OK
+	end if
+
+	'' 'arr()' nu e o valoare, vezi astNewBOP().  Nici la același tip: altfel ar
+	'' trece mai departe ca și cum ar fi un element.
+	if( astIsNIDXARRAY( l ) ) then
+		exit function
 	end if
 
 	ldtype = astGetFullType( l )
