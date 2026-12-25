@@ -365,7 +365,7 @@ sub cGenericTypeDecl _
 	sym->gen.tokhead = NULL
 	sym->gen.toktail = NULL
 	sym->gen.instances = NULL
-	sym->gen.lexns = NULL
+	sym->gen.lexenv = NULL
 	sym->gen.sitetypes = NULL
 	sym->gen.srcline = startline
 	'' A private copy in the file's ORIGINAL case.  env.inf.incfile is interned
@@ -908,7 +908,7 @@ function cGenericProcDeclNew( byval tk as integer ) as integer
 	sym->gen.tokhead = NULL
 	sym->gen.toktail = NULL
 	sym->gen.instances = NULL
-	sym->gen.lexns = NULL
+	sym->gen.lexenv = NULL
 	sym->gen.sitetypes = NULL
 	sym->gen.srcline = startline
 	sym->gen.srcfile = ZstrAllocate( len( env.inf.name ) )
@@ -1042,7 +1042,7 @@ function cGenericOpDecl( byval tk as integer ) as integer
 	sym->gen.tokhead = NULL
 	sym->gen.toktail = NULL
 	sym->gen.instances = NULL
-	sym->gen.lexns = NULL
+	sym->gen.lexenv = NULL
 	sym->gen.sitetypes = NULL
 	sym->gen.srcline = startline
 	sym->gen.srcfile = ZstrAllocate( len( env.inf.name ) )

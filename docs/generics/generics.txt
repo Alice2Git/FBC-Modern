@@ -226,6 +226,32 @@ Duplicated definition, whichever comes second. Two generics cannot share a name.
 '@ToText' is the address of an ordinary overload, as before.
 
 
+WHAT A BODY CAN SEE
+-------------------
+
+A generic's header and body see the names of the place the generic is DECLARED
+in: its namespace, the namespaces around that one, their USINGs, and the global
+names. Nothing of the place that instantiates it is visible, except through the
+type arguments:
+
+    type G : a( 0 to 9 ) as long : end type
+    type H( of T ) : g as G : v as T : end type
+
+    namespace U
+        sub P( )
+            type G : a as byte : end type
+            dim h as H( of ubyte )          '' h.g is the global G, 40 bytes
+            dim k as H( of G )              '' k.v is P's G, k.g still is not
+        end sub
+    end namespace
+
+An instantiation is shared by everybody who asks for the same arguments, so it
+could not depend on who asks first.
+
+A capturing lambda is a generic too, but its body is written in the middle of a
+procedure: it also sees that procedure's local types (docs/lambda/lambda.txt).
+
+
 GENERIC GLOBAL OPERATORS
 ------------------------
 

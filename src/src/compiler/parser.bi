@@ -1233,20 +1233,17 @@ type FB_GENSCOPE
 	symtb           as FBSYMBOLTB ptr
 	hashtb          as FBHASHTB ptr
 	ns              as FBSYMBOL ptr
-	declns          as FBSYMBOL ptr             '' generic's declaring ns, or NULL
-	hidelocals       as integer                  '' did this entry bump symb.hidelocals?
-	sitetypes       as FB_SITETYPES ptr         '' tipurile locale vizibile înainte
+	nesttop         as any ptr                  '' symbNestGetTop( ) înainte
+	lexscope        as FB_LEXSCOPE              '' ce se vedea înainte
 end type
 
-'' declns: the namespace to keep visible when there is no gensym to take it
-'' from (a lambda replay passes the namespace the lambda was written in)
-'' sitetypes: la fel, tipurile locale pe care le vede lambda-ul
+'' lexenv, sitetypes: ce vede corpul, când nu e un gensym din care să se ia (un
+'' lambda: locul în care e scris și tipurile locale de acolo)
 declare sub genEnterGlobalScope _
 	( _
 		byref gs as FB_GENSCOPE, _
 		byval gensym as FBSYMBOL ptr, _
-		byval hidelocals as integer, _
-		byval declns as FBSYMBOL ptr = NULL, _
+		byval lexenv as FB_LEXENV ptr = NULL, _
 		byval sitetypes as FB_SITETYPES ptr = NULL _
 	)
 

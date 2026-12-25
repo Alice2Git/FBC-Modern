@@ -3,7 +3,7 @@
 
 const FB_VER_MAJOR  = "1"
 const FB_VER_MINOR  = "20"
-const FB_VER_PATCH  = "7"
+const FB_VER_PATCH  = "8"
 const FB_VERSION    = FB_VER_MAJOR + "." + FB_VER_MINOR + "." + FB_VER_PATCH
 const FB_BUILD_DATE = __DATE__
 const FB_BUILD_DATE_ISO = __DATE_ISO__

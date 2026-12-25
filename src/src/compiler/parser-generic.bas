@@ -150,50 +150,38 @@ end sub
 '' CALLER's scope.  That is exactly backwards: what a generic body can see is
 '' fixed where the generic is DECLARED, not where it happens to be used.
 ''
-'' So the declaring namespace chain is pushed onto the search chain for the
-'' replay and popped afterwards.  The whole chain up to (not including) global,
-'' because a namespace nested in another can reference the outer one's names the
-'' same way.  symbNamespaceSearchPush is refcounted, so this composes with a real
-'' USING on the same namespace and with nested instantiations.
+'' So the caller's scope is taken out of the search altogether for the replay, and
+'' the declaring namespace, with the ones around it, is opened in its place
+'' (symbEnterLexScope).
 
-
-'' Push/pop every namespace from the generic's declaring namespace up to global.
-private sub hDeclNsSearch( byval declns as FBSYMBOL ptr, byval ispush as integer )
-	dim as FBSYMBOL ptr glob = @symbGetGlobalNamespc( )
-	dim as FBSYMBOL ptr ns = declns
-
-	do while( (ns <> NULL) andalso (ns <> glob) )
-		if( ispush ) then
-			symbNamespaceSearchPush( ns )
-		else
-			symbNamespaceSearchPop( ns )
+'' Unde sunt scrise corpurile unui generic.
+private function hGenericLexEnv( byval gensym as FBSYMBOL ptr ) as FB_LEXENV ptr
+	if( gensym->gen.lexenv = NULL ) then
+		dim as FBSYMBOL ptr ns = symbGetNamespace( gensym )
+		if( ns <> @symbGetGlobalNamespc( ) ) then
+			gensym->gen.lexenv = xcallocate( sizeof( FB_LEXENV ) )
+			gensym->gen.lexenv->ns = ns
 		end if
-		ns = symbGetNamespace( ns )
-	loop
-end sub
+	end if
+	function = gensym->gen.lexenv
+end function
 
 sub genEnterGlobalScope _
 	( _
 		byref gs as FB_GENSCOPE, _
 		byval gensym as FBSYMBOL ptr, _
-		byval hidelocals as integer, _
-		byval declns as FBSYMBOL ptr, _
+		byval lexenv as FB_LEXENV ptr, _
 		byval sitetypes as FB_SITETYPES ptr _
 	)
 
 	dim as FBSYMBOL ptr glob = @symbGetGlobalNamespc( )
 
-	'' captured before the switch, so the pop in genLeaveGlobalScope is exact
-	gs.declns = declns
 	if( gensym <> NULL ) then
-		if( gensym->gen.lexns <> NULL ) then
-			gs.declns = gensym->gen.lexns
-		else
-			gs.declns = symbGetNamespace( gensym )
-		end if
+		lexenv = hGenericLexEnv( gensym )
 		sitetypes = gensym->gen.sitetypes
 	end if
 
+	gs.nesttop   = symbNestGetTop( )
 	gs.scope     = parser.scope
 	gs.currproc  = parser.currproc
 	gs.currblock = parser.currblock
@@ -202,6 +190,9 @@ sub genEnterGlobalScope _
 	gs.symtb     = symbGetCurrentSymTb( )
 	gs.hashtb    = symbGetCurrentHashTb( )
 	gs.ns        = symbGetCurrentNamespc( )
+
+	'' before the switch: it starts from the caller's symbol table
+	symbEnterLexScope( gs.lexscope, lexenv, sitetypes )
 
 	'' the same values astProcEnd() restores when a procedure body closes
 	parser.scope     = FB_MAINSCOPE
@@ -213,43 +204,11 @@ sub genEnterGlobalScope _
 	symbSetCurrentSymTb( @symbGetGlobalTb( ) )
 	symbSetCurrentHashTb( @symbGetCompHashTb( glob ) )
 	symbSetCurrentNamespc( glob )
-
-	'' The replay is no longer inside the procedure or the block scope the
-	'' instantiation was requested from, but that scope's locals are still live
-	'' and still in the global hash table, so the "search locals first" pass in
-	'' hsymbLookupTypeNS() returns them ahead of this instantiation's type
-	'' parameters -- a variable named 't' at the site shadowed 'T' and broke
-	'' every 'of T' generic.
-	''
-	'' Only for replays that parse DECLARATIONS (a type body, a procedure
-	'' header): those create no locals of their own, so suppressing the pass
-	'' costs nothing.  A member BODY replay must NOT set this -- its own locals
-	'' and parameters are exactly what that pass is for, and hiding them made a
-	'' local shadowing a field resolve to the field instead.
-	gs.hidelocals = hidelocals
-	if( hidelocals ) then
-		symb.hidelocals += 1
-	end if
-
-	'' after the switch: the body is now parsed in the global namespace, and
-	'' this is what lets it still see the namespace it was declared in
-	hDeclNsSearch( gs.declns, TRUE )
-
-	'' Tipurile locale văzute de lambda-ul reluat aici și doar ele: un generic
-	'' instanțiat din corpul unui lambda nu le vede pe ale acestuia, altfel un tip
-	'' local ar lua locul unuia global cu același nume.
-	gs.sitetypes = symbSetSiteTypes( sitetypes, FALSE )
 end sub
 
 sub genLeaveGlobalScope( byref gs as FB_GENSCOPE )
-	symbSetSiteTypes( gs.sitetypes, TRUE )
-
-	hDeclNsSearch( gs.declns, FALSE )
-
-	if( gs.hidelocals ) then
-		assert( symb.hidelocals > 0 )
-		symb.hidelocals -= 1
-	end if
+	symbNestUnwind( gs.nesttop )
+	symbLeaveLexScope( gs.lexscope )
 
 	symbSetCurrentSymTb( gs.symtb )
 	symbSetCurrentHashTb( gs.hashtb )
@@ -979,7 +938,7 @@ private sub hReplayProcBody _
 	'' The drain point is already at module level, but it may sit inside a
 	'' user namespace block; the body belongs to the instantiation, not to
 	'' wherever the drain happened to land.
-	genEnterGlobalScope( gs, entry->gensym, FALSE )
+	genEnterGlobalScope( gs, entry->gensym )
 
 	'' Bind the type parameters: they are TYPEDEFs living in this
 	'' instantiation's synthetic namespace, and __FBGENINST resolves there too.
@@ -1269,7 +1228,7 @@ function genInstantiateType _
 	'' Everything from here to genLeaveGlobalScope builds the instantiation, and
 	'' it is built at module level in the global namespace regardless of where
 	'' the request came from.
-	genEnterGlobalScope( gs, gensym, TRUE )
+	genEnterGlobalScope( gs, gensym )
 
 	nspid = hInstNamespaceId( gensym, id )
 	nsp = symbAddNamespace( strptr( nspid ), NULL )
@@ -1510,7 +1469,7 @@ function genInstantiateProc _
 		end if
 	end if
 
-	genEnterGlobalScope( gs, gensym, TRUE )
+	genEnterGlobalScope( gs, gensym )
 
 	nspid = hInstNamespaceId( gensym, id )
 

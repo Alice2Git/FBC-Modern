@@ -13,6 +13,7 @@ type FB_SYMBNEST
 	symtb           as FBSYMBOLTB ptr           '' prev symbol tb
 	hashtb          as FBHASHTB ptr             '' prev hash tb
 	ns              as FBSYMBOL ptr             '' prev namespace
+	chain           as integer                  '' insert_chain
 end type
 
 sub symbCompInit( )
@@ -1176,6 +1177,7 @@ private sub hInsertNested _
 		'' add to nested hash tb list
 		'' (in reverse other, child ns must be the tail, parents follow)
 		symbHashListAddBefore( lasttb, hashtb )
+		hashtb->nestimports = FB_NESTIMPORTS_NONE
 
 		lasttb = hashtb
 
@@ -1280,6 +1282,7 @@ sub symbNestBegin _
 	n = stackPush( @symb.neststk )
 
 	n->sym = sym
+	n->chain = insert_chain
 	n->symtb = symbGetCurrentSymTb( )
 	n->hashtb = symbGetCurrentHashTb( )
 
@@ -1311,6 +1314,7 @@ sub symbNestBegin _
 
 		'' add to the nested hash tb list
 		symbHashListAdd( hashtb )
+		hashtb->nestimports = FB_NESTIMPORTS_ALL
 
 		if( insert_chain ) then
 			hInsertNested( sym, hashtb, n->ns )
@@ -1370,6 +1374,22 @@ sub symbNestEnd _
 
 	stackPop( @symb.neststk )
 
+end sub
+
+function symbNestGetTop( ) as any ptr
+	function = stackGetTOS( @symb.neststk )
+end function
+
+'' Închide tot ce s-a deschis după symbNestGetTop( ).  Nu e nimic de închis decât
+'' după o reluare întreruptă în mijlocul unei proceduri (-maxerr atins).
+sub symbNestUnwind( byval top as any ptr )
+	do
+		dim as FB_SYMBNEST ptr n = stackGetTOS( @symb.neststk )
+		if( (n = NULL) orelse (n = top) ) then
+			exit do
+		end if
+		symbNestEnd( n->chain )
+	loop
 end sub
 
 ''::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::

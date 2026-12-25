@@ -1,3 +1,21 @@
+Version 1.20.8
+
+[fixed]
+- A generic body sees the names of the place it is declared in, not the
+  caller's. Instantiated from a procedure, 'g as G' took the procedure's local
+  TYPE G instead of the global one, silently; so did a local ENUM or CONST, the
+  names of the caller's namespace, and those of its USINGs. It happened for
+  generic TYPEs and procedures, in the header and in the body, and for nested
+  instantiations. With a caller outside any namespace it took a generic
+  declared in one.
+- A name of the namespace a generic is declared in (or a lambda is written in)
+  comes before a global one with the same name, as in any other code there.
+- A lambda written inside another lambda sees the namespace both are written
+  in; its constants were error 42.
+- A generic that used a name only the caller had compiled by accident, with the
+  first caller's type. It is now an undeclared name, error 14 or 42.
+  Tests: tests/generics/caller-scope.bas, tests/errors/generic-caller-scope.bas.
+
 Version 1.20.7
 
 [fixed]

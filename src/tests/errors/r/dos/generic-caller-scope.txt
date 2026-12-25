@@ -1,0 +1,3 @@
+	error 14: Expected identifier, found 'LOC'
+  in instantiation of 'Doar( of long )'
+  required from generic-caller-scope.bas(N)

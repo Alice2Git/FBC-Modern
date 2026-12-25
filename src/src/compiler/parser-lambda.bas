@@ -56,11 +56,10 @@ type FB_LAMBDA
 	'' lambdaDrainBodies( ).
 	instns          as FBSYMBOL ptr
 
-	'' The namespace the lambda is WRITTEN in.  Every replay of it is parsed at
-	'' module level in the global namespace, so this is pushed onto the search
-	'' chain for the replay, as a generic's declaring namespace is; without it
-	'' a lambda body inside 'namespace NS' could not see NS's CONSTs and ENUMs.
-	declns          as FBSYMBOL ptr
+	'' Where the lambda is WRITTEN.  Every replay of it is parsed at module level
+	'' in the global namespace; without this a lambda body inside 'namespace NS'
+	'' could not see NS's CONSTs and ENUMs.
+	lexenv          as FB_LEXENV ptr
 
 	'' Tipurile locale vizibile unde e scris lambda-ul, sau NULL.  Procedura lor
 	'' s-a terminat când se compilează corpul.
@@ -537,31 +536,15 @@ private sub hReplayLambdaBody( byval lam as FB_LAMBDA ptr )
 	end if
 
 
-	'' hidelocals = FALSE: this replay parses a BODY, and its own locals and
-	'' parameters must shadow normally. See genEnterGlobalScope( ).
 	'' A lambda written inside a generic needs that instantiation's type
-	'' parameters. Normally it is drained while that replay is still running
-	'' and the namespace is already nested; if it outlived the replay -- a
-	'' generic TYPE body is parsed by cTypeDecl( ), which has no statement
-	'' boundary to drain at -- and is drained from module level instead,
-	'' re-nest the namespace here. Never on top of a DIFFERENT instantiation:
-	'' lambdaDrainBodies( ) only calls this from the lambda's own context or
-	'' from outside every generic.
-	''
-	'' BEFORE genEnterGlobalScope( ), not after: that is the order the normal
-	'' path runs in (hReplayProcBody nests, then this enters global scope), so
-	'' the instance namespace is visible to LOOKUPS while the CURRENT namespace
-	'' is the global one. Nesting afterwards made the instance namespace the
-	'' current one, the body was defined as a C++-mangled member of it, and the
+	'' parameters, also when it outlived the generic's replay -- a generic TYPE
+	'' body is parsed by cTypeDecl( ), which has no statement boundary to drain
+	'' at.  The instance namespace is part of lam->lexenv, so LOOKUPS see it while
+	'' the CURRENT namespace is the global one.  With the instance namespace as the
+	'' current one the body was defined as a C++-mangled member of it, and the
 	'' global prototype the call site points at was never defined:
 	''     undefined reference to `..._LT_0003'
-	dim as integer nested = FALSE
-	if( (lam->instns <> NULL) andalso (lam->instns <> genCurrentInstNamespc( )) ) then
-		symbNestBegin( lam->instns, FALSE )
-		nested = TRUE
-	end if
-
-	genEnterGlobalScope( gs, NULL, FALSE, lam->declns, lam->sitetypes )
+	genEnterGlobalScope( gs, NULL, lam->lexenv, lam->sitetypes )
 
 	lambdactx.inreplay += 1
 	if( genReplayBegin( st, text, lam->srcline, lam->srcfile ) ) then
@@ -571,10 +554,6 @@ private sub hReplayLambdaBody( byval lam as FB_LAMBDA ptr )
 	lambdactx.inreplay -= 1
 
 	genLeaveGlobalScope( gs )
-
-	if( nested ) then
-		symbNestEnd( FALSE )
-	end if
 end sub
 
 '' TRUE while a lambda header or closure declaration is being replayed: a
@@ -912,7 +891,7 @@ private function hBuildClosure _
 	        kw + " " + cloid + "( of " + params + " )." + FB_INVOKE_NAME + " " + hdr + _
 	        hCaptureAliases( lam ) + hBodyText( lam )
 
-	genEnterGlobalScope( gs, NULL, TRUE, lam->declns, lam->sitetypes )
+	genEnterGlobalScope( gs, NULL, lam->lexenv, lam->sitetypes )
 
 	'' see the note in cLambdaExpr: widen the top entry, never empty the stack
 	dim as FB_CMPSTMTSTK ptr stk = stackGetTOS( @parser.stmt.stk )
@@ -945,8 +924,8 @@ private function hBuildClosure _
 	end if
 
 	'' The closure generic lives in the global namespace, but its INVOKE body is
-	'' the lambda's, written in lam->declns: its replays must see that one.
-	gensym->gen.lexns = lam->declns
+	'' the lambda's, written in lam->lexenv: its replays must see that one.
+	gensym->gen.lexenv = lam->lexenv
 	gensym->gen.sitetypes = lam->sitetypes
 
 	'' Instantiate it with the captured variables' ACTUAL types, taken straight
@@ -962,7 +941,7 @@ private function hBuildClosure _
 		argsubtype( lam->capcount + i ) = symbGetSubtype( outer( i ) )
 	next
 
-	genEnterGlobalScope( gs, NULL, TRUE, lam->declns, lam->sitetypes )
+	genEnterGlobalScope( gs, NULL, lam->lexenv, lam->sitetypes )
 	lam->clo = genInstantiateType( gensym, argdtype(), argsubtype(), argcount )
 	genLeaveGlobalScope( gs )
 
@@ -1007,7 +986,7 @@ function cLambdaExpr( ) as ASTNODE ptr
 	lam->srcline = startline
 	lam->done    = TRUE
 	lam->instns  = genCurrentInstNamespc( )
-	lam->declns  = symbGetCurrentNamespc( )
+	lam->lexenv  = symbNewLexEnv( )
 	lam->sitetypes = symbNewSiteTypes( )
 	lam->clo     = NULL
 	lam->capcount = 0
@@ -1158,9 +1137,7 @@ function cLambdaExpr( ) as ASTNODE ptr
 	text = hHeaderLineMark( lam ) + "declare " + kw + " " + id + " " + _
 	       genFlattenTokens( lam->hdrhead, firstline )
 
-	'' hidelocals = TRUE: a DECLARATION replay creates no locals of its own, and
-	'' the call site's locals must not be visible to it.
-	genEnterGlobalScope( gs, NULL, TRUE, lam->declns, lam->sitetypes )
+	genEnterGlobalScope( gs, NULL, lam->lexenv, lam->sitetypes )
 
 	'' genEnterGlobalScope( ) moves the PARSE to module level, but the
 	'' compound-statement stack still holds whatever is open at the call site --

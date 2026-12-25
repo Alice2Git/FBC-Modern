@@ -5,6 +5,23 @@ Versiunea FBC-Modern e în `src/src/compiler/fb.bi` (`FB_VER_MAJOR` / `FB_VER_MI
 Lista completă, în engleză, e în `src/changelog.txt`. Compilatoarele gata făcute din `toolchains/`
 arată versiunea cu care au fost reconstruite ultima dată.
 
+## 1.20.8 — 2026-12-25
+
+Reparat
+- Corpul unui generic vede numele de unde e declarat, nu pe ale apelantului. Instanțiat dintr-o
+  procedură, `g as G` lua TYPE-ul local `G` al procedurii în locul celui global, fără niciun mesaj; la
+  fel un ENUM sau o constantă locală, numele din namespace-ul apelantului și cele aduse de un `using`
+  al lui. Se întâmpla la TYPE și la proceduri generice, în antet și în corp, și la instanțieri
+  imbricate. Fără namespace la apelant se vedea doar la un generic declarat într-un namespace.
+- Un nume din namespace-ul în care e declarat genericul (sau e scris un lambda) are prioritate față de
+  unul global cu același nume, ca în restul codului din namespace.
+- Un lambda scris în alt lambda vede și el namespace-ul în care sunt scrise amândouă; înainte
+  constantele lui dădeau error 42.
+- Atenție: un generic care folosea un nume existent doar la apelant se compila din întâmplare, cu
+  tipul primului apelant. Acum e un nume nedeclarat: error 14 sau 42.
+- Teste: `src/tests/generics/caller-scope.bas`, `src/tests/errors/generic-caller-scope.bas`.
+- Compilatoarele din `toolchains/` nu au fost reconstruite.
+
 ## 1.20.7 — 2026-12-24
 
 Reparat
