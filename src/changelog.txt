@@ -32,6 +32,15 @@ Version 1.20.7
   Tests: tests/generics/lambda-local-type.bas,
   tests/errors/lambda-local-type-errors.bas.
 
+Version 1.20.5
+
+[fixed]
+- rtlib, Windows, -mt: the runtime no longer changes the Win32 last error. It
+  reads its per-thread data with TlsGetValue( ), which sets the last error to 0,
+  so a string temporary or, with -exx, just leaving a procedure between a failed
+  API call and GetLastError( ) / WSAGetLastError( ) lost the error code.
+  Test: tests/threads/last-error.bas.
+
 Version 1.20.4
 
 [fixed]

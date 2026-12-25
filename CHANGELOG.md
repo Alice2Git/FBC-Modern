@@ -37,6 +37,17 @@ Reparat
 - Teste: `src/tests/generics/lambda-local-type.bas`, `src/tests/errors/lambda-local-type-errors.bas`.
 - Compilatoarele din `toolchains/` nu au fost reconstruite.
 
+## 1.20.5 — 2026-12-24
+
+Reparat
+- `-mt` pe Windows: runtime-ul nu mai schimbă `GetLastError`. Datele pe fir se citesc cu
+  `TlsGetValue`, care pune codul de eroare pe 0, așa că un șir temporar sau, cu `-exx`, simpla ieșire
+  dintr-o procedură între un apel API eșuat și `GetLastError` / `WSAGetLastError` pierdea codul.
+  Găsit în NetKit, unde cu `-exx -mt` 15 teste primeau „eroare Windows (cod 0)”.
+- Test: `src/tests/threads/last-error.bas`.
+- `libfbmt.a` din `toolchains/fbc-modern-windows` (64 și 32 de biți) are reparația. Compilatoarele nu
+  au fost reconstruite (schimbarea e doar în runtime), deci arată încă 1.20.4.
+
 ## 1.20.4 — 2026-12-24
 
 Reparat

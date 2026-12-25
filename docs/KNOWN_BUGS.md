@@ -20,6 +20,7 @@ dreptul lui, pe linux-x86_64, cu toolchain-ul `toolchains/fbc-modern-linux` de l
 | 12 | gas64 `-exx`: crash într-o metodă cu tablouri membre după un lanț `andalso`/`orelse` | mare (crash) | **reparat** în sursă și în compilatoarele Windows |
 | 13 | fbc crapă după eroarea 276 (cast non-const pe un UDT const dat unui parametru `string`) | mică (doar pe cod greșit) | **reparat** în sursă și în compilatoarele Windows |
 | 14 | gas64: registre rămase ocupate după o procedură se amestecă în procedurile următoare | **mare** (crash / date greșite) | **reparat** în sursă și în compilatoarele Windows |
+| 15 | `-mt` pe Windows: runtime-ul punea `GetLastError` pe 0 | medie (cod de eroare pierdut) | **reparat** în sursă și în `libfbmt.a` Windows |
 | 10 | `boolean` **const**: `-gen gcc` dă NOT pe biți (`not true` = `true`) și `true` → 1; gas/gas64 stochează `true` ca 255 | **mare** (date greșite, fără avertisment) | **reparat** în sursă și în compilatoarele Windows; `fbc` Linux nereconstruit încă |
 
 Nu sunt bug-uri, dar merită știute: `ThreadDetach` cere `#include "fbthread.bi"`; `command()` e gol
@@ -299,3 +300,28 @@ vreg, care repornește de la 0 în fiecare procedură. Un compilator instrumenta
 
 Test de regresie: `src/tests/structs/float-compare-regs-leak.bas` (crapă cu compilatorul vechi, fără
 `-exx`).
+
+## 15. (reparat) `-mt` pe Windows: runtime-ul ștergea `GetLastError`
+
+**Ce se întâmpla.** Runtime-ul cu fire își citește datele pe fir cu `TlsGetValue`, care pune codul de
+eroare al firului pe 0 când reușește. Cu `-exx`, intrarea și ieșirea din orice procedură FB trec pe
+acolo (`fb_ErrorSetFuncName`), deci o funcție care doar împacheta un apel API pierdea codul:
+
+```basic
+extern "Windows"
+	declare sub SetLastError( byval e as ulong )
+	declare function GetLastError( ) as ulong
+end extern
+function Wrapper( ) as long
+	SetLastError( 10061 )
+	return -1
+end function
+dim as long r = Wrapper( )
+print GetLastError( )        '' fbc -exx -mt: 0 în loc de 10061
+```
+
+Fără `-exx`, ajungea un șir temporar (`mid`, `&`) între apel și `GetLastError`. `WSAGetLastError`
+citește același cod.
+
+**Reparația.** `FB_TLSGET` din `src/src/rtlib/thread_ctx.c` salvează codul de eroare și îl pune la loc.
+Test de regresie: `src/tests/threads/last-error.bas`.
