@@ -18,7 +18,8 @@ Reparat
   error 340 la `F( 1, 2, 3.5 )`, iar un `operator +` pe `Box( of T )`, cu `Box` declarat mai jos, nu era
   găsit (error 20).
 - Test: `src/tests/generics/infer-later-types.bas`.
-- Compilatoarele din `toolchains/` nu au fost reconstruite.
+- `fbc64.exe` și `fbc32.exe` din `toolchains/fbc-modern-windows` sunt reconstruite la 1.20.12 și au toate
+  reparațiile de la 1.20.7 încoace. Compilatorul Linux nu e reconstruit.
 
 ## 1.20.11 — 2026-12-25
 
@@ -30,7 +31,6 @@ Reparat
   se oprea după 8, cu error 27. Stiva de contexte a lexerului crește acum la cerere.
 - Un generic instanțiat dintr-un fișier inclus prin 15 niveluri de `#include` nu mai dă error 27.
 - Teste: `src/tests/generics/type-alias-in-body.bas`, `src/tests/generics/deep-instantiation.bas`.
-- Compilatoarele din `toolchains/` nu au fost reconstruite.
 
 ## 1.20.9 — 2026-12-25
 
@@ -45,7 +45,6 @@ Reparat
   al unei metode din corpul genericului; înainte ieșea o eroare de link sau un nume greșit în codul
   obiect, fără niciun mesaj.
 - Test: `src/tests/generics/instantiate-in-declaration.bas`.
-- Compilatoarele din `toolchains/` nu au fost reconstruite.
 
 ## 1.20.8 — 2026-12-25
 
@@ -62,7 +61,6 @@ Reparat
 - Atenție: un generic care folosea un nume existent doar la apelant se compila din întâmplare, cu
   tipul primului apelant. Acum e un nume nedeclarat: error 14 sau 42.
 - Teste: `src/tests/generics/caller-scope.bas`, `src/tests/errors/generic-caller-scope.bas`.
-- Compilatoarele din `toolchains/` nu au fost reconstruite.
 
 ## 1.20.7 — 2026-12-24
 
@@ -77,7 +75,6 @@ Reparat
   ascunde în corp.
 - Variabilele locale se văd tot numai prin lista de capturi.
 - Teste: `src/tests/generics/lambda-local-type.bas`, `src/tests/errors/lambda-local-type-errors.bas`.
-- Compilatoarele din `toolchains/` nu au fost reconstruite.
 
 ## 1.20.5 — 2026-12-24
 
