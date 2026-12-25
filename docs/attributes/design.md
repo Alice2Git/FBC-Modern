@@ -390,13 +390,34 @@ Măsurat pe copii ale depozitelor, 2026-12-25:
 
 - **Nimic nu se schimbă în codul de azi.** 588 de surse din biblioteci și aplicații, compilate cu 1.20.13 și cu 1.20.14
   (gas64), dau aceleași avertismente și același asm, octet cu octet. Timpul de compilare e același, în limita zgomotului.
-- **Ce prinde `[must_use]`.** Pus de probă pe toate cele 851 de metode și funcții cu `declare` care întorc `boolean`, scoate
-  172 de locuri unde rezultatul se pierde. Majoritatea sunt `Add` / `Put` / `Clear` din containere, unde e normal, deci
-  acolo atributul nu are ce căuta. Rămân 10 locuri de citit în aplicații:
-  `NPSEbmxViewer/ViewerSettings.bas:153` și `:171` (`LoadOrCreate`, `Save`), `ViewerCore.bas:200` și `:224` (`Task.Wait`);
-  `NPSSession.Run` în `NPSBom/gui/BomJobs.bas:29`, `PlateMarks/gui/GuiJobs.bas:29` și `NPSFbViewer/ViewerJobs.bas:43`;
-  `PlateMarks`: `gui/GuiJobs.bas:65`, `src/pm_check.bas:84`, `src/pm_nps.bas:845`.
-  Dacă sunt greșeli sau alegeri nu s-a verificat.
+- **Ce prinde `[must_use]`.** Pus de probă pe 1767 de declarații și funcții care întorc `boolean` sau un cod de stare, plus
+  31 din ferestrele `.frm`, în toate bibliotecile și aplicațiile (fără TestKit): 1229 de avertismente, din care 850 în
+  teste și exemple și 379 în codul de producție.
+
+  | Codul de producție | Aplicații | Biblioteci |
+  |---|---|---|
+  | avertismente | 151 | 228 |
+  | din care `Add` / `Put` / `Clear` ... pe containere | 68 | 42 |
+  | defecte reale, confirmate cu un program de probă | 2 (5 locuri) | 1 (1 loc) |
+
+- **Defectele reale:**
+  - `PlateMarks/src/pm_check.bas:84`, același cod în `PlateMarks6H2`: un DXF ținut deschis de alt program nu se poate
+    citi, iar verificarea îl arată ca „PART INEXISTENT in API” și pierde nepotrivirea de cantitate.
+  - `NPSEbmxViewer/ViewerSettings.bas:153` și `:171`, `frmMain.bas:1342`: setările care nu se pot citi sau scrie se pierd
+    fără niciun mesaj.
+  - `JsonKit/JsonValue.bas:470`: `SetPath` pe o cale imposibilă (`"lista[9]"`, `"lista.cheie"`) nu schimbă nimic și nu
+    spune nimic; README-ul nu pomenește cazul.
+- **De hotărât, nu neapărat greșeli** (există o valoare de rezervă, dar nu se anunță): `PmLoadFrames` în `GuiJobs.bas:65`
+  (PlateMarks, PlateMarksF, PlateMarksF6H2), `PmReadNeutralLine` în `PlateMarks6H2/src/pm_nps.bas:600`, `Bent456Frame` în
+  `NPSFiles/src/nf_contour.bas:2232` și `NPSFiles6H2/src/nf_contour.bas:2579`.
+- **Concluzia.** Pus peste tot, atributul e zgomot (6 locuri bune din 379). Pus doar pe funcțiile care citesc sau scriu
+  fișiere, e util: pe `IniFile.Load`, `LoadOrCreate`, `Save` și `SaveAs` dă două avertismente în producție, ambele reale.
+- **`[deprecated]` nu are azi niciun loc de folosire.** Singurul nume păstrat pentru cod vechi este `DECLARE_GUARD` din
+  TryKit: e un macro, deci nu poate primi atribute, și nu îl folosește nicio aplicație. `HASH_MD5` și `HASH_SHA1` din
+  CryptoKit sunt pentru formate vechi, deci au folosire legitimă. Atributul devine util la prima redenumire.
+- Containerele au fost clasate după numele metodei; restul locurilor din producție au fost citite. 164 de surse nu se
+  compilează singure în montajul de probă; ferestrele au fost compilate cu opțiunile din `.vfp`. Rămâne neacoperit
+  `NPSEbmxViewer/ViewerLicense.bas`.
 
 ### Teste și condiția de trecere mai departe
 
