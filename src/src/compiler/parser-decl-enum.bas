@@ -46,7 +46,9 @@ end sub
 ''EnumBody      =   (EnumDecl (',' EnumDecl)? Comment? SttSeparator)+ .
 ''
 sub cEnumBody( byval s as FBSYMBOL ptr, byval attrib as FB_SYMBATTRIB )
-	static as zstring * FB_MAXNAMELEN+1 id
+	'' Not STATIC: the type or an expression read below can instantiate a
+	'' generic, and its body comes through here again.
+	dim as zstring * FB_MAXNAMELEN+1 id
 	dim as longint value = any
 
 	value = 0
@@ -177,7 +179,8 @@ sub cEnumDecl( byval attrib as FB_SYMBATTRIB )
 	end select
 
 	'' [ALIAS "id"]
-	dim as zstring ptr palias = cAliasAttribute()
+	dim as zstring * FB_MAXNAMELEN+1 aliasid
+	dim as zstring ptr palias = cAliasAttribute( @aliasid )
 
 	'' EXPLICIT?
 	dim as integer isexplicit = FALSE

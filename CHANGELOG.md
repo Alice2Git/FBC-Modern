@@ -5,6 +5,21 @@ Versiunea FBC-Modern e în `src/src/compiler/fb.bi` (`FB_VER_MAJOR` / `FB_VER_MI
 Lista completă, în engleză, e în `src/changelog.txt`. Compilatoarele gata făcute din `toolchains/`
 arată versiunea cu care au fost reconstruite ultima dată.
 
+## 1.20.9 — 2026-12-25
+
+Reparat
+- O declarație își păstrează numele când tipul sau o expresie din ea instanțiază un generic chiar
+  acolo. `b2 as Box( of long )` declara un câmp cu numele ultimului câmp din `Box`: error 18 la
+  `r.b2`, iar două astfel de câmpuri dădeau error 4. La fel la CONST, la constantele unui ENUM și, dacă
+  genericul are membri statici, la DIM.
+- Dimensiunile unui array rămân ale lui. O limită care instanțiază un generic cu câmpuri array,
+  `c( 0 to sizeof( Box( of long ) ) ) as byte`, oprea compilatorul cu segfault.
+- ALIAS-ul unei proceduri, al unui TYPE cu EXTENDS sau al unei variabile EXTERN nu mai e înlocuit cu cel
+  al unei metode din corpul genericului; înainte ieșea o eroare de link sau un nume greșit în codul
+  obiect, fără niciun mesaj.
+- Test: `src/tests/generics/instantiate-in-declaration.bas`.
+- Compilatoarele din `toolchains/` nu au fost reconstruite.
+
 ## 1.20.8 — 2026-12-25
 
 Reparat

@@ -205,7 +205,8 @@ private function hParamDecl _
 		byval isproto as integer _
 	) as FBSYMBOL ptr
 
-	static as zstring * FB_MAXNAMELEN+1 idTB(0 to FB_MAXARGRECLEVEL-1)
+	'' Not STATIC: the type and the default value can come through here again
+	dim as zstring * FB_MAXNAMELEN+1 idbuf
 	static as integer reclevel = 0
 
 	dim as zstring ptr id = any
@@ -319,8 +320,7 @@ private function hParamDecl _
 		return hMockParam( proc, mode )
 	end if
 
-	id = @idTB(reclevel)
-	*id = ""
+	id = @idbuf
 
 	'' ID (or keyword used as ID)
 	if( readid ) then

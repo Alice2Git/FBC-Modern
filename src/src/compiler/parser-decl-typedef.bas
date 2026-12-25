@@ -222,9 +222,10 @@ private sub hAddTypedef _
 	end if
 end sub
 
-private function hReadId( ) as zstring ptr
-
-	static as zstring * FB_MAXNAMELEN+1 id
+'' id must have room for FB_MAXNAMELEN+1 characters.  It is the caller's: the
+'' type read after the name can instantiate a generic, whose body can come
+'' through here again.
+private sub hReadId( byval id as zstring ptr )
 
 	'' Namespace identifier if it matches the current namespace
 	cCurrentParentId()
@@ -241,18 +242,16 @@ private function hReadId( ) as zstring ptr
 			end if
 		end if
 
-		id = *lexGetText( )
+		*id = *lexGetText( )
 		lexSkipToken( LEXCHECK_POST_SUFFIX )
 
 	case else
 		errReport( FB_ERRMSG_EXPECTEDIDENTIFIER )
 		'' error recovery: fake an id
-		id = *symbUniqueLabel( )
+		*id = *symbUniqueLabel( )
 	end select
 
-	function = @id
-
-end function
+end sub
 
 '' MultipleTypedef  =  TYPE AS SymbolType symbol (',' symbol)*
 sub cTypedefMultDecl( byval attrib as FB_SYMBATTRIB )
@@ -269,12 +268,13 @@ sub cTypedefMultDecl( byval attrib as FB_SYMBATTRIB )
 	dim as longint lgt
 	dim as FBSYMBOL ptr subtype
 	var pfwdname = hReadType( dtype, subtype, lgt, is_fixlenstr )
+	dim as zstring * FB_MAXNAMELEN+1 id
 
 	do
 		'' Parse the ID
-		var pid = hReadId( )
+		hReadId( @id )
 
-		hAddTypedef( pid, pfwdname, dtype, subtype, lgt, is_fixlenstr, attrib )
+		hAddTypedef( @id, pfwdname, dtype, subtype, lgt, is_fixlenstr, attrib )
 
 		'' ','?
 	loop while( hMatch( CHAR_COMMA ) )
@@ -283,6 +283,8 @@ end sub
 '' SingleTypedef  =  TYPE symbol AS SymbolType (',' symbol AS SymbolType)*
 sub cTypedefSingleDecl( byval attrib as FB_SYMBATTRIB, byval pid as zstring ptr )
 	'' note: given id can be Ucase()'d
+
+	dim as zstring * FB_MAXNAMELEN+1 id
 
 	if( cCompStmtIsAllowed( FB_CMPSTMT_MASK_DECL or FB_CMPSTMT_MASK_CODE ) = FALSE ) then
 		hSkipStmt( )
@@ -309,6 +311,7 @@ sub cTypedefSingleDecl( byval attrib as FB_SYMBATTRIB, byval pid as zstring ptr 
 		end if
 
 		'' Parse the next ID
-		pid = hReadId( )
+		hReadId( @id )
+		pid = @id
 	loop
 end sub

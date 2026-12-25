@@ -681,7 +681,7 @@ declare function cAsmBlock _
 		_
 	) as integer
 
-declare function cAliasAttribute( ) as zstring ptr
+declare function cAliasAttribute( byval aliasid as zstring ptr ) as zstring ptr
 declare sub cLibAttribute( )
 declare sub cMethodAttributes _
 	( _

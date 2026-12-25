@@ -369,7 +369,7 @@ private sub hCheckExternVarAndRecover _
 		byref dtype as integer, _
 		byref subtype as FBSYMBOL ptr, _
 		byref lgt as longint, _
-		byval attrib as FB_SYMBATTRIB, _
+		byref attrib as FB_SYMBATTRIB, _
 		byref dimensions as integer, _
 		byref have_bounds as integer, _
 		dTB() as FBARRAYDIM _
@@ -377,6 +377,8 @@ private sub hCheckExternVarAndRecover _
 
 	if( hCheckExternVar( sym, id, dtype, subtype, lgt, attrib, dimensions, dTB() ) = FALSE ) then
 		'' Error recovery: make definition match the EXTERN declaration
+		'' (attrib too: a caller still seeing DYNAMIC together with have_bounds
+		'' would REDIM with bound expressions that were never given)
 		dtype = symbGetFullType( sym )
 		subtype = symbGetSubType( sym )
 		lgt = symbGetSizeOf( sym )
@@ -406,7 +408,7 @@ private function hAddVar _
 		byref subtype as FBSYMBOL ptr, _
 		byref lgt as longint, _
 		byval addsuffix as integer, _
-		byval attrib as FB_SYMBATTRIB, _
+		byref attrib as FB_SYMBATTRIB, _
 		byref dimensions as integer, _
 		byref have_bounds as integer, _
 		dTB() as FBARRAYDIM, _
@@ -1388,9 +1390,11 @@ function cVarDecl _
 		byval is_fordecl as integer _
 	) as FBSYMBOL ptr
 
-	static as zstring * FB_MAXNAMELEN+1 id
-	static as ASTNODE ptr exprTB(0 to FB_MAXARRAYDIMS-1, 0 to 1)
-	static as FBARRAYDIM dTB(0 to FB_MAXARRAYDIMS-1)
+	'' Not STATIC: the type or an expression read below can instantiate a
+	'' generic, and its body comes through here again.
+	dim as zstring * FB_MAXNAMELEN+1 id, aliasid
+	dim as ASTNODE ptr exprTB(0 to FB_MAXARRAYDIMS-1, 0 to 1)
+	dim as FBARRAYDIM dTB(0 to FB_MAXARRAYDIMS-1)
 	dim as FBSYMCHAIN ptr chain_ = any
 	dim as FBSYMBOL ptr sym = any, subtype = any, parent = any
 	dim as ASTNODE ptr varexpr = any, initree = any, redimcall = any
@@ -1605,7 +1609,7 @@ function cVarDecl _
 		palias = NULL
 		if( (attrib and (FB_SYMBATTRIB_PUBLIC or FB_SYMBATTRIB_EXTERN)) <> 0 ) then
 			'' [ALIAS "id"]
-			palias = cAliasAttribute()
+			palias = cAliasAttribute( @aliasid )
 		end if
 
 		'' Data type
@@ -2155,7 +2159,8 @@ end function
 ''
 private sub cAutoVarDecl( byval baseattrib as FB_SYMBATTRIB )
 	static as FBARRAYDIM dTB(0 to FB_MAXARRAYDIMS-1)
-	static as zstring * FB_MAXNAMELEN+1 id
+	'' Not STATIC: the initializer read below can come through here again
+	dim as zstring * FB_MAXNAMELEN+1 id
 	dim as FBSYMBOL ptr parent = any, sym = any
 
 	'' allowed?
