@@ -79,14 +79,13 @@ end function
 '':::::
 sub lexPushCtx( )
 
-	'' ctxTB has FB_MAXINCRECLEVEL+1 slots.  Every caller is expected to have
-	'' checked its own recursion limit first (fbIncludeFile checks
-	'' env.includerec, the macro evaluators check it too, and generic
-	'' instantiation checks its own depth), so running off the end would be a
-	'' compiler bug rather than a user error.
-	assert( lex.ctx < @lex.ctxTB(FB_MAXINCRECLEVEL) )
+	'' Kept for the next push once allocated, also between modules
+	if( lex.ctx->nxt = NULL ) then
+		lex.ctx->nxt = xcallocate( sizeof( LEX_TKCTX ) )
+		lex.ctx->nxt->prev = lex.ctx
+	end if
 
-	lex.ctx += 1
+	lex.ctx = lex.ctx->nxt
 
 end sub
 
@@ -109,14 +108,14 @@ sub lexPopCtx( )
 	'' preprocessor text only should only read buffers in memory
 	if( lex.ctx->kind <> LEX_TKCTX_CONTEXT_INCLUDE ) then
 		'' restore file pointer position if current context is different from previous
-		if( (lex.ctx-1)->physfilepos > 0 ) then
-			if( (lex.ctx-1)->physfilepos <> lex.ctx->physfilepos ) then
-				seek #env.inf.num, (lex.ctx-1)->physfilepos
+		if( lex.ctx->prev->physfilepos > 0 ) then
+			if( lex.ctx->prev->physfilepos <> lex.ctx->physfilepos ) then
+				seek #env.inf.num, lex.ctx->prev->physfilepos
 			end if
 		end if
 	end if
 
-	lex.ctx -= 1
+	lex.ctx = lex.ctx->prev
 
 end sub
 
@@ -134,7 +133,7 @@ sub lexInit _
 
 	'' first time? make sure lex.ctx points to something
 	if( (env.includerec = 0) and (ctx_kind = LEX_TKCTX_CONTEXT_INIT) ) then
-		lex.ctx = @lex.ctxTB(0)
+		lex.ctx = @lex.ctxbase
 	end if
 
 	'' create a circular list
@@ -167,12 +166,12 @@ sub lexInit _
 	if( lexCtxIsInMemory( ctx_kind ) ) then
 		'' the parent's line as reported, which inside a replay is the
 		'' current token's rather than the replay's first line
-		lex.ctx -= 1
+		lex.ctx = lex.ctx->prev
 		dim as integer parentline = lexLineNum( )
-		lex.ctx += 1
+		lex.ctx = lex.ctx->nxt
 		lex.ctx->linenum = parentline
-		lex.ctx->reclevel = (lex.ctx-1)->reclevel
-		lex.ctx->currmacro = (lex.ctx-1)->currmacro
+		lex.ctx->reclevel = lex.ctx->prev->reclevel
+		lex.ctx->currmacro = lex.ctx->prev->currmacro
 
 	'' else it is an include file or first time initialization
 	else
@@ -200,9 +199,9 @@ sub lexInit _
 
 	'' preprocessor evaluation, or a generic body replay?
 	if( lexCtxIsInMemory( ctx_kind ) ) then
-		lex.ctx->filepos = (lex.ctx-1)->filepos
-		lex.ctx->lastfilepos = (lex.ctx-1)->lastfilepos
-		lex.ctx->physfilepos = (lex.ctx-1)->physfilepos
+		lex.ctx->filepos = lex.ctx->prev->filepos
+		lex.ctx->lastfilepos = lex.ctx->prev->lastfilepos
+		lex.ctx->physfilepos = lex.ctx->prev->physfilepos
 
 	'' else it is an include file or first time initialization
 	else
@@ -2663,7 +2662,7 @@ function lexPeekCurrentLine _
 	old_p = seek( env.inf.num )
 
 	if( lex.ctx->kind = LEX_TKCTX_CONTEXT_EVAL ) then
-		p = (lex.ctx-1)->lastfilepos - 512
+		p = lex.ctx->prev->lastfilepos - 512
 	else
 		p = lex.ctx->lastfilepos - 512
 	end if

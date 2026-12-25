@@ -285,7 +285,8 @@ private sub hArrayOrBitfield _
 		byref boundstypeini as ASTNODE ptr _
 	)
 
-	static as ASTNODE ptr exprTB(0 to FB_MAXARRAYDIMS-1, 0 to 1)
+	'' Not STATIC: a bound can instantiate a generic with array fields
+	dim as ASTNODE ptr exprTB(0 to FB_MAXARRAYDIMS-1, 0 to 1)
 	dim as integer have_bounds = any
 
 	bits = 0
@@ -458,9 +459,10 @@ private function hAddAndInitField _
 	function = TRUE
 end function
 
-private function hFieldId( byval parent as FBSYMBOL ptr ) as zstring ptr
-	static as zstring * FB_MAXNAMELEN+1 id
-
+'' id must have room for FB_MAXNAMELEN+1 characters.  It is the caller's, and
+'' local to it: the type read after the name can instantiate a generic, whose
+'' fields come through here again.
+private sub hFieldId( byval parent as FBSYMBOL ptr, byval id as zstring ptr )
 	'' allow keywords as field names
 	select case( lexGetClass( ) )
 	case FB_TKCLASS_IDENTIFIER, FB_TKCLASS_KEYWORD, FB_TKCLASS_QUIRKWD
@@ -483,18 +485,16 @@ private function hFieldId( byval parent as FBSYMBOL ptr ) as zstring ptr
 			end if
 		end if
 
-		id = *lexGetText( )
+		*id = *lexGetText( )
 		'' don't report on suffix, was already checked above
 		lexSkipToken( )
 
 	case else
 		errReport( FB_ERRMSG_EXPECTEDIDENTIFIER )
 		'' error recovery: fake an id
-		id = *symbUniqueLabel( )
+		*id = *symbUniqueLabel( )
 	end select
-
-	function = @id
-end function
+end sub
 
 ''
 '' FieldSymbol =
@@ -510,8 +510,10 @@ private sub hTypeMultElementDecl _
 		byval attrib as FB_SYMBATTRIB _
 	)
 
-	static as FBARRAYDIM dTB(0 to FB_MAXARRAYDIMS-1)
-	dim as zstring ptr id = any
+	'' Not STATIC: the type or an expression read below can instantiate a
+	'' generic, and its body comes through here again.
+	dim as FBARRAYDIM dTB(0 to FB_MAXARRAYDIMS-1)
+	dim as zstring * FB_MAXNAMELEN+1 id
 	dim as FBSYMBOL ptr subtype = any
 	dim as integer dtype = any, bits = any, dims = any, fieldattrib = any
 	dim as longint lgt = any
@@ -525,14 +527,14 @@ private sub hTypeMultElementDecl _
 		fieldattrib = attrib
 
 		'' Identifier
-		id = hFieldId( parent )
+		hFieldId( parent, @id )
 
 		'' [ArrayDimensions | ':' BitfieldSize]
 		hArrayOrBitfield( token, fieldattrib, bits, dims, dTB(), boundstypeini )
 
 		'' symbAddField()
 		'' ['=' InitializerExpression]
-		hAddAndInitField( parent, id, dims, dTB(), boundstypeini, dtype, subtype, lgt, bits, fieldattrib )
+		hAddAndInitField( parent, @id, dims, dTB(), boundstypeini, dtype, subtype, lgt, bits, fieldattrib )
 
 		'' ','?
 	loop while( hMatch( CHAR_COMMA ) )
@@ -550,15 +552,17 @@ private sub hTypeElementDecl _
 		byval attrib as FB_SYMBATTRIB _
 	)
 
-	static as FBARRAYDIM dTB(0 to FB_MAXARRAYDIMS-1)
-	dim as zstring ptr id = any
+	'' Not STATIC: the type or an expression read below can instantiate a
+	'' generic, and its body comes through here again.
+	dim as FBARRAYDIM dTB(0 to FB_MAXARRAYDIMS-1)
+	dim as zstring * FB_MAXNAMELEN+1 id
 	dim as FBSYMBOL ptr subtype = any
 	dim as integer dtype = any, bits = any, dims = any
 	dim as longint lgt = any
 	dim as ASTNODE ptr boundstypeini = any
 
 	'' Identifier
-	id = hFieldId( parent )
+	hFieldId( parent, @id )
 
 	'' [ArrayDimensions | ':' BitfieldSize]
 	hArrayOrBitfield( token, attrib, bits, dims, dTB(), boundstypeini )
@@ -573,7 +577,7 @@ private sub hTypeElementDecl _
 
 	'' symbAddField()
 	'' ['=' InitializerExpression]
-	hAddAndInitField( parent, id, dims, dTB(), boundstypeini, dtype, subtype, lgt, bits, attrib )
+	hAddAndInitField( parent, @id, dims, dTB(), boundstypeini, dtype, subtype, lgt, bits, attrib )
 end sub
 
 private sub hFieldDeclWithExplicitDim _
@@ -1055,7 +1059,8 @@ sub cTypeDecl( byval attrib as FB_SYMBATTRIB )
 	end if
 
 	'' [ALIAS "id"]
-	dim as zstring ptr palias = cAliasAttribute()
+	dim as zstring * FB_MAXNAMELEN+1 aliasid
+	dim as zstring ptr palias = cAliasAttribute( @aliasid )
 
 	'' (EXTENDS SymbolType)?
 	dim as FBSYMBOL ptr baseSubtype = NULL

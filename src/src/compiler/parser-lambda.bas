@@ -547,10 +547,9 @@ private sub hReplayLambdaBody( byval lam as FB_LAMBDA ptr )
 	genEnterGlobalScope( gs, NULL, lam->lexenv, lam->sitetypes )
 
 	lambdactx.inreplay += 1
-	if( genReplayBegin( st, text, lam->srcline, lam->srcfile ) ) then
-		cProgram( )
-		genReplayEnd( st )
-	end if
+	genReplayBegin( st, text, lam->srcline, lam->srcfile )
+	cProgram( )
+	genReplayEnd( st )
 	lambdactx.inreplay -= 1
 
 	genLeaveGlobalScope( gs )
@@ -904,10 +903,9 @@ private function hBuildClosure _
 	env.includerec += 1
 	lambdactx.inreplay += 1
 	lambdactx.inheader += 1
-	if( genReplayBegin( st, text, lam->srcline, lam->srcfile ) ) then
-		cProgram( )
-		genReplayEnd( st )
-	end if
+	genReplayBegin( st, text, lam->srcline, lam->srcfile )
+	cProgram( )
+	genReplayEnd( st )
 	lambdactx.inheader -= 1
 	lambdactx.inreplay -= 1
 	env.includerec -= 1
@@ -1162,10 +1160,9 @@ function cLambdaExpr( ) as ASTNODE ptr
 	env.includerec += 1
 	lambdactx.inreplay += 1
 	lambdactx.inheader += 1
-	if( genReplayBegin( st, text, startline, lam->srcfile ) ) then
-		cProgram( )
-		genReplayEnd( st )
-	end if
+	genReplayBegin( st, text, startline, lam->srcfile )
+	cProgram( )
+	genReplayEnd( st )
 	lambdactx.inheader -= 1
 	lambdactx.inreplay -= 1
 	env.includerec -= 1

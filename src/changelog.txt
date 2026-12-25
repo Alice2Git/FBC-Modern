@@ -1,3 +1,34 @@
+Version 1.20.11
+
+[fixed]
+- A type alias works in the body of a generic TYPE or UNION: 'type Elem as T'.
+  It was taken for the start of a nested TYPE and gave error 338, 'Unbalanced
+  block in generic body'.
+- Instantiations driven from one another's bodies go as deep as documented, up
+  to -maxinstdepth (64 by default). At 17 the compiler crashed, and a chain
+  going through method parameters stopped after 8 with error 27. The lexer's
+  context stack now grows on demand.
+- A generic instantiated in a file included 15 levels deep no longer gives
+  error 27.
+  Tests: tests/generics/type-alias-in-body.bas,
+  tests/generics/deep-instantiation.bas.
+
+Version 1.20.9
+
+[fixed]
+- A declaration keeps its name when its type, or an expression in it,
+  instantiates a generic right there. 'b2 as Box( of long )' declared a field
+  with the name of the last field of Box: error 18 at 'r.b2', and error 4 with
+  two such fields. The same for CONST, for the constants of an ENUM and, when
+  the generic has static members, for DIM.
+- The dimensions of an array stay its own. A bound instantiating a generic with
+  array fields, 'c( 0 to sizeof( Box( of long ) ) ) as byte', crashed the
+  compiler.
+- The ALIAS of a procedure, of a TYPE with EXTENDS or of an EXTERN variable is
+  no longer replaced by the one of a method in the generic's body, which gave a
+  link error or silently a wrong name in the object code.
+  Test: tests/generics/instantiate-in-declaration.bas.
+
 Version 1.20.8
 
 [fixed]

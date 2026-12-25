@@ -44,7 +44,9 @@ private sub cConstAssign _
 		byval attrib as FB_SYMBATTRIB _
 	)
 
-	static as zstring * FB_MAXNAMELEN+1 id
+	'' Not STATIC: the type or an expression read below can instantiate a
+	'' generic, and its body comes through here again.
+	dim as zstring * FB_MAXNAMELEN+1 id
 	dim as integer doskip = any, suffix = any
 	dim as ASTNODE ptr expr = any
 	dim as FBSYMBOL ptr litsym = any

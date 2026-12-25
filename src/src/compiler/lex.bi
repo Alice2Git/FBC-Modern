@@ -100,6 +100,9 @@ end enum
 const LEX_LINEMARK = 1
 
 type LEX_TKCTX
+	prev            as LEX_TKCTX ptr            '' the context this one interrupts
+	nxt             as LEX_TKCTX ptr            '' the one lexPushCtx( ) goes to, NULL if never needed
+
 	tokenTB(0 to FB_LEX_MAXK) as FBTOKEN
 	k               as integer                  '' look ahead cnt (1..MAXK)
 
@@ -160,7 +163,11 @@ type LEX_TKCTX
 end type
 
 type LEX_CTX
-	ctxTB( 0 TO FB_MAXINCRECLEVEL-0 ) as LEX_TKCTX
+	'' The stack of contexts is a list, extended by lexPushCtx( ): besides the
+	'' includes, every nested generic instantiation takes one, and how deep those
+	'' go is up to -maxinstdepth.  A context never moves, there are pointers to
+	'' its tokens.
+	ctxbase         as LEX_TKCTX
 	ctx             as LEX_TKCTX ptr
 
 	insidemacro     as integer

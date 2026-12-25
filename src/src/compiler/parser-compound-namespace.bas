@@ -28,6 +28,7 @@ end sub
 '' NamespaceStmtBegin  =  NAMESPACE (ID (ALIAS LITSTR)?)? .
 sub cNamespaceStmtBegin( )
 	static as zstring * FB_MAXNAMELEN+1 id
+	dim as zstring * FB_MAXNAMELEN+1 aliasid
 	dim as zstring ptr palias = any
 	dim as FBSYMBOL ptr sym = any
 	dim as FBSYMCHAIN ptr chain_ = any
@@ -126,7 +127,7 @@ sub cNamespaceStmtBegin( )
 		if( sym = NULL ) then
 			if( levels = 1 )  then
 				'' [ALIAS "id"]
-				palias = cAliasAttribute()
+				palias = cAliasAttribute( @aliasid )
 			end if
 
 			sym = symbAddNamespace( @id, palias )
