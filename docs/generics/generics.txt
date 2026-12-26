@@ -403,9 +403,11 @@ All measured, none blocking.
     with their own mangling; that is a feature, not a fix, and is not done.
 
   - typeof( T ) does not see through a type parameter. An ordinary TYPEDEF is
-    transparent to typeof; the one an instantiation binds is not, so a generic
-    body cannot branch on what T is bound to. This is why the hash contract is
-    an overloaded HashOf( ) rather than an #if dispatch.
+    transparent to typeof; the one an instantiation binds is not, so an #if in
+    a generic body is decided once, before T is known. To branch on what T is
+    bound to, use 'static if issame( T, long ) then ...', which runs once per
+    instance with the real T (see docs/attributes/reflection.txt). The hash
+    contract is an overloaded HashOf( ), which predates static if.
 
   - One copy of each instantiation per module. True weak/COMDAT is not
     achievable on PE/COFF by either route tried -- __attribute__((weak))

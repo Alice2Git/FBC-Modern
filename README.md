@@ -40,7 +40,9 @@ Everything here is **purely additive**. `STRING`, `ZSTRING`, `WSTRING`, `FOR`, a
 | **String library** | 37 algorithms FreeBASIC does not ship — `Replace`, `Split`, `Join`, `Between`, the pad family, the character-set family — in namespace `FB`, working on **all four string types** from one call. Implemented in the runtime, but **nothing becomes a keyword**. |
 | **`defer`** | `defer <statement>` runs on the way out of the enclosing **scope**, in reverse order, on **every** path — fallthrough, `exit`, `return`, `goto` out of nested scopes — and every iteration of a loop body. For the one-off `CloseHandle` that does not justify declaring a type. A **contextual keyword**: existing code using `defer` as a name keeps working. |
 | **Lambdas** | `function( byval x as long ) as long … end function` in expression position. Non-capturing ones are **plain procedure pointers**, so every existing callback API — including `cdecl`/`stdcall` ones like `qsort` and Win32 — works unchanged. Capturing ones, `sub[ byref total ]( … )`, build a stack closure; every capture states `byval` or `byref` explicitly. |
-| **`Optional` / `Result`** | `Optional( of T )` for a value that might not be there, `Result( of T, E )` for a value or the reason there isn't one. Pure library, no compiler support. Zero is a value; a default-constructed `Result` is a **failure**, so a forgotten assignment cannot read as success. |
+| **Attributes** | `[must_use]` and `[deprecated( "use Open2" )]` written in front of a declaration — a type, a field, an `ENUM` constant, a `FUNCTION` or `SUB`. A discarded result or a use of a deprecated name is a warning; an unknown attribute is an **error**, so a misspelling cannot be lost in silence. Compile time only: no data, no code, no change in layout. |
+| **Compile-time reflection** | `static for each v in enumof( E )` and `static for each f in fieldsof( T )` repeat a body once per `ENUM` constant or per field; `fieldof( x, f )` is the field itself; `static if` compiles only the chosen branch, also inside a generic with the real `T`; `issame( A, B )` compares types. A program declares its own attributes (`type Text attribute`) and reads them back with `hasattr` / `attrof`. The program gets the code that would have been written by hand — **no runtime type information**, nothing added to the exe. No word becomes reserved. |
+| **`Optional` / `Result`** | `Optional( of T )` for a value that might not be there, `Result( of T, E )` for a value or the reason there isn't one. A library; both types are `MUST_USE`, so a call whose result is dropped warns. Zero is a value; a default-constructed `Result` is a **failure**, so a forgotten assignment cannot read as success. |
 | **Date/time** | `fb/chrono.bi` — `DateTime`, `LocalDate`, `LocalTime`, `Instant`, `TimeSpan`, `Clock`, `Stopwatch`, `CpuClock`, `TimeZoneInfo`. Immutable value types over `int64` ticks of 100 ns, years 1–9999. ISO 8601 / RFC 3339, custom patterns, OS-native offsets and DST, a monotonic clock. **Arithmetic never wraps**; out-of-range gives an `Invalid` sentinel. Ships **alongside** `datetime.bi`, which is unchanged; the two meet at `FromSerial` / `Serial`. |
 | **Standard containers** | `Array`, `Map`, `Set`, `LinkedList` in namespace `FB`. Written in ordinary FreeBASIC on top of the three features above, with **zero compiler support** — so a better implementation by anybody else is on exactly equal footing. |
 | **`USTRING`** | A dynamic Unicode string that is UTF-16 on *every* target, unlike `WSTRING` (2 bytes on Windows, 4 on Linux, 1 on DOS). A true intrinsic type in the compiler, not a library — `LEN` is O(1) and every string intrinsic works. |
@@ -161,6 +163,71 @@ end type
 for each v in myList                '' just works
     print v
 next
+```
+
+### Attributes and compile-time reflection
+
+```basic
+type Text attribute                 '' an attribute the program declares
+    Value as string
+end type
+
+enum Level
+    [Text( "trace" )] LVL_TRACE
+    [Text( "debug" )] LVL_DEBUG
+    LVL_OFF
+end enum
+
+function EnumText( of E )( byval x as E ) as string
+    static for each v in enumof( E )            '' once per constant, while compiling
+        static if hasattr( v, Text ) then
+            if x = v.Value then return attrof( v, Text ).Value
+        else
+            if x = v.Value then return v.Name
+        end if
+    next
+    return str( cint( x ) )
+end function
+
+print EnumText( LVL_DEBUG )         '' debug
+print EnumText( LVL_OFF )           '' LVL_OFF  -- a new constant cannot be forgotten
+```
+
+The same over the fields of any `TYPE`:
+
+```basic
+sub Dump( of T )( byref r as const T )
+    static for each f in fieldsof( T )
+        static if issame( f.Type, string ) then
+            print f.Name; " = """; fieldof( r, f ); """"
+        else
+            print f.Name; " = "; fieldof( r, f )
+        end if
+    next
+end sub
+
+type Point
+    as long x, y
+    as string label
+end type
+
+dim p as Point
+p.x = 3 : p.y = 4 : p.label = "A"
+Dump( p )                           '' x =  3 / y =  4 / label = "A"
+```
+
+And the two attributes the compiler knows:
+
+```basic
+[must_use] function SaveAll( ) as boolean
+    ...
+end function
+
+[deprecated( "use SaveAll" )] sub SaveOld( )
+end sub
+
+SaveAll( )      '' warning 55(2): Result of a MUST_USE function discarded, "SAVEALL"
+SaveOld( )      '' warning 56(2): Use of a deprecated symbol, "SAVEOLD": use SaveAll
 ```
 
 ### Containers
@@ -524,6 +591,9 @@ Everything below is in this repository. There is no documentation website.
 | **[Generics reference](docs/generics/generics.txt)** | Declaration, instantiation, members, operators, generic procedures and inference, inheritance and RTTI, diagnostics, known limits |
 | **[`FOR EACH`](docs/for_each/for-each.txt)** | Forms, what can be walked, how it lowers, backward compatibility, diagnostics |
 | **[Iterator protocol](docs/for_each/iterator-protocol.txt)** | The RFC-0002 contract, and why the existing `OPERATOR FOR` protocol does not cover collections |
+| **[Attributes](docs/attributes/attributes.txt)** | `[must_use]`, `[deprecated]`, where an attribute may stand, the warnings and errors |
+| **[Compile-time reflection](docs/attributes/reflection.txt)** | `static if`, `static for each` over `enumof` / `fieldsof`, `fieldof`, `issame`, user attributes, `hasattr` / `attrof`, diagnostics |
+| **[Attributes design](docs/attributes/design.md)** | Why reflection at compile time rather than run-time metadata, the stages, and the gain measured on real code after each (in Romanian) |
 | **Standard library** — [Array](docs/array/array.txt) · [Map](docs/map/map.txt) · [Set](docs/set/set.txt) · [LinkedList](docs/linkedlist/linkedlist.txt) | Every member, its complexity, and the traps |
 | **[String library](docs/string/string.txt)** | All 37 functions, their complexity, the rules that are easy to get wrong, and every divergence from AfxNova |
 | **[Date/time reference](docs/datetime/datetime.txt)** | Every type and member, the tick model, the `Invalid` rules, exact vs calendar arithmetic, ISO 8601, the pattern language, clocks, zones and interop |
@@ -537,10 +607,10 @@ Everything below is in this repository. There is no documentation website.
 
 ### Known limitations
 
-Carried deliberately, all measured, none blocking. The full list with reasoning is in [docs/generics/generics.txt](docs/generics/generics.txt); the headline four:
+Carried deliberately, all measured, none blocking. The full list with reasoning is in [docs/generics/generics.txt](docs/generics/generics.txt); the headline ones:
 
 - **No constraints on type parameters.** A member needing `=` on `T` makes the whole type unusable for a `T` without one — which is why `Array`'s `Sort`/`IndexOf`/`Contains` are free procedures.
-- **`typeof( T )` does not see through a type parameter**, so a generic body cannot branch on what `T` is bound to. This is why the hash contract is an overloaded `HashOf`.
+- **`typeof( T )` does not see through a type parameter**, so `#if typeof( T ) = …` in a generic body is decided once, before `T` is known. Branch with `static if issame( T, long ) then …` instead, which runs once per instance with the real `T`. The hash contract stays an overloaded `HashOf`, which predates it.
 - **One copy of each instantiation per module.** Costs size, not correctness.
 - **No generic methods.** A member procedure cannot have type parameters of its own (error 358), so a method cannot take a lambda of a type it does not already know; use a generic `SUB`/`FUNCTION` taking the object as a parameter.
 - **`CONST u AS USTRING`** is not supported — fbc's `CONST` accepts exactly one string type. `WSTRING` is rejected too.
