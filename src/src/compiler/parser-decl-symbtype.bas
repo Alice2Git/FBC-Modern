@@ -902,6 +902,18 @@ function cSymbolType _
 							is_fixlenstr = symbGetIsFixLenStr( sym )
 							ptr_cnt += typeGetPtrCnt( dtype )
 							exit do, do
+
+						'' f.Type, cu f variabila unui STATIC FOR EACH
+						case FB_SYMBCLASS_CONST
+							dim as FBSYMBOL ptr fld = cReflectVarType( sym )
+							if( fld ) then
+								dtype = symbGetFullType( fld )
+								subtype = symbGetSubtype( fld )
+								lgt = symbGetSizeOf( fld )
+								is_fixlenstr = symbGetIsFixLenStr( fld )
+								ptr_cnt += typeGetPtrCnt( dtype )
+								exit do, do
+							end if
 						end select
 
 						sym = sym->hash.next

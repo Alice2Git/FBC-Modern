@@ -168,7 +168,7 @@ enum FB_SYMBSTATS
 	FB_SYMBSTATS_PROCEMITTED  = FB_SYMBSTATS_UNIONFIELD  '' procs only
 	FB_SYMBSTATS_EXCLPARENT   = FB_SYMBSTATS_DONTINIT    '' procs only
 	FB_SYMBSTATS_SITETYPE     = FB_SYMBSTATS_DONTINIT    '' TYPEDEFs only: numele unui tip local văzut de un lambda (FB_SITETYPES)
-	FB_SYMBSTATS_REFLECTVAR   = FB_SYMBSTATS_DONTINIT    '' CONSTs only: variabila unui STATIC FOR EACH; val.value.s e constanta din ENUM
+	FB_SYMBSTATS_REFLECTVAR   = FB_SYMBSTATS_DONTINIT    '' CONSTs only: variabila unui STATIC FOR EACH; val.value.s e constanta din ENUM sau câmpul, ofs e poziția în buclă
 
 	FB_SYMBSTATS_ARGV = FB_SYMBSTATS_CANBECLONED  '' params/paramvars only: is it main()'s argv? (helping the C backend to emit a clang-compatible main() signature)
 end enum
@@ -1801,6 +1801,7 @@ declare function symbFindAttrib _
 	) as FB_ATTRIB ptr
 declare function symbNewAttribType( byval sym as FBSYMBOL ptr ) as FB_ATTRIBTYPE ptr
 declare function symbFindAttribType( byval sym as FBSYMBOL ptr ) as FB_ATTRIBTYPE ptr
+declare function symbHasUserAttribs( byval sym as FBSYMBOL ptr ) as integer
 declare function symbAddAttribField _
 	( _
 		byval atype as FB_ATTRIBTYPE ptr, _
@@ -2742,9 +2743,9 @@ declare function symbGetUstrLength( byval sym as FBSYMBOL ptr ) as longint
 '' Variabila unui STATIC FOR EACH (parser-static.bas)?
 #define symbIsReflectVar( s ) (((s)->class = FB_SYMBCLASS_CONST) andalso (((s)->stats and FB_SYMBSTATS_REFLECTVAR) <> 0))
 
-'' Numele unei constante de ENUM, cum e scris în sursă.  id.name e cu majuscule,
-'' iar id.alias există doar dacă în sursă sunt și litere mici.
-#define symbGetConstName( s ) iif( (s)->id.alias <> NULL, (s)->id.alias, (s)->id.name )
+'' Numele unei constante de ENUM sau al unui câmp, cum e scris în sursă.  id.name e
+'' cu majuscule, iar id.alias există doar dacă în sursă sunt și litere mici.
+#define symbGetSourceName( s ) iif( (s)->id.alias <> NULL, (s)->id.alias, (s)->id.name )
 
 '' Un simbol e folosit în sursă: avertisment dacă e [deprecated].
 #macro symbCheckDeprecated( s )

@@ -102,9 +102,9 @@ field used by the type's own methods is reported once per instance.
 __FB_ATTRIBUTES__
 -----------------
 
-1 in 1.20.14, 2 since 1.20.15, which adds what is in reflection.txt; 0 outside
--lang fb, where '[' keeps its old errors. It will grow with each step of the plan
-in design.md. An older compiler does not define it, so a header that uses
+1 in 1.20.14; 2 in 1.20.15, which adds ENUMs in reflection.txt; 3 since 1.20.17,
+which adds the fields of a TYPE; 0 outside -lang fb, where '[' keeps its old
+errors. It will grow with each step of the plan in design.md. An older compiler does not define it, so a header that uses
 attributes can say so:
 
     #if not defined( __FB_ATTRIBUTES__ )
@@ -125,5 +125,5 @@ To keep building on older compilers, hide the attribute in a macro:
 NOT THERE YET
 -------------
 
-Attributes of the program's own stand only on an ENUM and its constants for now;
-fields, types and procedures are later stages. See design.md.
+Attributes of the program's own stand on an ENUM, a TYPE or UNION, and on their
+constants and fields, not on procedures. See design.md.

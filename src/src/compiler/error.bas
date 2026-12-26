@@ -480,8 +480,10 @@ declare function hMakeParamDesc _
 		/'FB_ERRMSG_ATTRIBUTENOTALLOWED                '/ @"Attribute not allowed on what follows it", _
 		/'FB_ERRMSG_ATTRIBUTENOTSET                    '/ @"Attribute not set here, check with HASATTR( ) first", _
 		/'FB_ERRMSG_ATTRIBUTEISNOTATYPE                '/ @"An attribute is not a data type, it can only be written between '[' and ']'", _
-		/'FB_ERRMSG_EXPECTEDENUMOF                     '/ @"Expected ENUMOF( <enum> )", _
+		/'FB_ERRMSG_EXPECTEDENUMOF                     '/ @"Expected ENUMOF( <enum> ) or FIELDSOF( <type> )", _
 		/'FB_ERRMSG_EXPECTEDENUMTYPE                   '/ @"Expected an ENUM", _
+		/'FB_ERRMSG_EXPECTEDTYPEORUNION                '/ @"Expected a TYPE or UNION", _
+		/'FB_ERRMSG_EXPECTEDFIELDVAR                   '/ @"Expected the variable of a STATIC FOR EACH over FIELDSOF( )", _
 		/'FB_ERRMSGS                                   '/ @"FB_ERRMSGS"  _
 	}
 

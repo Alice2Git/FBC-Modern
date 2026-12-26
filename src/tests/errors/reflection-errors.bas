@@ -46,9 +46,8 @@ enum E1
 	[E1] a11
 end enum
 
-#print === attribute: only on enums ===
+#print === attribute: not on procedures ===
 [Text( "x" )] sub s1( ) : end sub
-[Text( "x" )] type T1 : a as long : end type
 
 enum E
 	aa

@@ -82,7 +82,7 @@ function symbAddEnumElement _
 
 	s = symbAddConst( id, FB_DATATYPE_ENUM, parent, @v, attrib )
 
-	'' numele cum e scris, pentru 'v.Name' (vezi symbGetConstName)
+	'' numele cum e scris, pentru 'v.Name' (vezi symbGetSourceName)
 	if( s ) then
 		if( *s->id.name <> *id ) then
 			s->id.alias = ZstrAllocate( len( *id ) )

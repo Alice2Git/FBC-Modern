@@ -88,8 +88,9 @@ end function
 
 private function hAttribTargets( byval a as FB_ATTRIB ptr ) as FB_ATTRIBTARGET
 	if( a->atype ) then
-		'' deocamdată doar ce se poate parcurge cu STATIC FOR EACH
-		function = FB_ATTRIBTARGET_ENUM or FB_ATTRIBTARGET_ENUMCONST
+		'' doar ce se poate parcurge cu STATIC FOR EACH sau numi în HASATTR( )
+		function = FB_ATTRIBTARGET_ENUM or FB_ATTRIBTARGET_ENUMCONST or _
+		           FB_ATTRIBTARGET_TYPE or FB_ATTRIBTARGET_FIELD
 	else
 		function = attribdefs(a->id).targets
 	end if

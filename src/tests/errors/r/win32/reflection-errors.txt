@@ -23,8 +23,7 @@
 	error 359: Unknown attribute, Nope
 	error 11: Expected constant, A
 	error 359: Unknown attribute, E1
-=== attribute: only on enums ===
-	error 360: Attribute not allowed on what follows it, TEXT
+=== attribute: not on procedures ===
 	error 360: Attribute not allowed on what follows it, TEXT
 === static if: not a constant, a string, on one line, without THEN ===
 	error 11: Expected constant, found 'then'
@@ -35,7 +34,7 @@
 	error 32: Expected 'END IF', found 'else'
 	error 32: Expected 'END IF', found 'elseif'
 === static for: header ===
-	error 363: Expected ENUMOF( <enum> ), found 'E'
+	error 363: Expected ENUMOF( <enum> ) or FIELDSOF( <type> ), found 'E'
 	error 17: Syntax error, found 'i'
 	error 364: Expected an ENUM, long
 	error 3: Expected End-of-Line, found 'print'

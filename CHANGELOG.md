@@ -5,6 +5,23 @@ Versiunea FBC-Modern e în `src/src/compiler/fb.bi` (`FB_VER_MAJOR` / `FB_VER_MI
 Lista completă, în engleză, e în `src/changelog.txt`. Compilatoarele gata făcute din `toolchains/`
 arată versiunea cu care au fost reconstruite ultima dată.
 
+## 1.20.17 — 2026-12-26
+
+Adăugat
+- Reflection la compilare pentru câmpurile unui TYPE sau UNION, fără date sau cod în plus în program:
+  - `static for each f in fieldsof( T )` repetă corpul pentru fiecare câmp; `fieldsof( T, base )` ia întâi câmpurile
+    moștenite. `f.Name`, `f.Type`, `f.Index`, `f.Offset`, `f.Size`, `f.IsArray`, `f.IsBitfield`, `f.IsConst` și
+    `f.InUnion` sunt cunoscute la compilare.
+  - `fieldof( x, f )` e câmpul `f` al obiectului `x`, ca și cum ar fi scris `x.camp`: se citește, se scrie, se indexează,
+    merge cu `redim`, `@`, `with`, parametri BYREF.
+  - Se văd doar câmpurile la care codul are acces. Unul `private` cu un atribut din program e eroare, ca să nu lipsească
+    în tăcere.
+- Atributele declarate în program se pot pune și pe un TYPE sau UNION și pe câmpuri, inclusiv la generice.
+- `__FB_ATTRIBUTES__` este acum 3. Niciun cuvânt nou nu e rezervat.
+- Documentația e în `docs/attributes/reflection.txt`.
+
+Teste: `src/tests/structs/reflection-fields.bas`, `src/tests/errors/reflection-fields-errors.bas`.
+
 ## 1.20.16 — 2026-12-26
 
 Reparat

@@ -1,0 +1,92 @@
+=== fieldsof: header ===
+	error 365: Expected a TYPE or UNION, E
+	error 365: Expected a TYPE or UNION, long
+	error 365: Expected a TYPE or UNION, T ptr
+	error 365: Expected a TYPE or UNION, found 'NoSuchType'
+	error 364: Expected an ENUM, T
+	error 17: Syntax error, found 'all'
+	error 7: Expected ')'
+	error 363: Expected ENUMOF( <enum> ) or FIELDSOF( <type> ), found 'membersof'
+=== fieldsof: a forward type ===
+	error 71: Incomplete type, before ')'
+=== fieldsof: an attribute on a field that cannot be reached ===
+	error 202: Illegal member access, HIDDEN.secretOne
+=== the variable: unknown property, no property, assignment ===
+	error 18: Element not defined, VALUE
+  in static for each, field 'a' of 'OTHER'
+  required from reflection-fields-errors.bas(N)
+	error 120: Expected period ('.')
+  in static for each, field 'a' of 'OTHER'
+  required from reflection-fields-errors.bas(N)
+	error 119: Cannot modify a constant, before '='
+  in static for each, field 'a' of 'OTHER'
+  required from reflection-fields-errors.bas(N)
+	error 17: Syntax error, found '('
+  in static for each, field 'a' of 'OTHER'
+  required from reflection-fields-errors.bas(N)
+=== fieldof: second argument ===
+	error 366: Expected the variable of a STATIC FOR EACH over FIELDSOF( ), found 'a'
+	error 366: Expected the variable of a STATIC FOR EACH over FIELDSOF( ), found 'a'
+	error 16: Expected ',', found ')'
+	error 366: Expected the variable of a STATIC FOR EACH over FIELDSOF( ), found 'v'
+  in static for each, value 'aa' of 'E'
+  required from reflection-fields-errors.bas(N)
+	error 7: Expected ')', found '.'
+  in static for each, field 'a' of 'OTHER'
+  required from reflection-fields-errors.bas(N)
+=== fieldof: first argument ===
+	error 20: Type mismatch, FIELDOF( ), expected OTHER
+  in static for each, field 'a' of 'OTHER'
+  required from reflection-fields-errors.bas(N)
+	error 20: Type mismatch, FIELDOF( ), expected OTHER
+  in static for each, field 'a' of 'OTHER'
+  required from reflection-fields-errors.bas(N)
+	error 20: Type mismatch, FIELDOF( ), expected T
+  in static for each, field 'a' of 'T'
+  required from reflection-fields-errors.bas(N)
+	error 73: Array access, index expected, before ','
+  in static for each, field 'a' of 'T'
+  required from reflection-fields-errors.bas(N)
+	error 9: Expected expression, found ','
+  in static for each, field 'a' of 'T'
+  required from reflection-fields-errors.bas(N)
+	error 7: Expected ')'
+  in static for each, field 'a' of 'T'
+  required from reflection-fields-errors.bas(N)
+=== fieldof: same rules as x.field ===
+	error 119: Cannot modify a constant, before '='
+  in static for each, field 'c' of 'T'
+  required from reflection-fields-errors.bas(N)
+	error 119: Cannot modify a constant, before '='
+  in static for each, field 'a' of 'OTHER'
+  required from reflection-fields-errors.bas(N)
+	error 24: Invalid data types
+  in static for each, field 'bf' of 'T'
+  required from reflection-fields-errors.bas(N)
+	error 73: Array access, index expected
+  in static for each, field 'arr' of 'T'
+  required from reflection-fields-errors.bas(N)
+	error 54: Expected var-len array, before '('
+  in static for each, field 'arr' of 'T'
+  required from reflection-fields-errors.bas(N)
+=== fieldof: no procedure takes the type of the field ===
+	error 99: No matching overloaded function, STORE()
+  in static for each, field 'o' of 'MIXED'
+  required from reflection-fields-errors.bas(N)
+  in instantiation of 'StoreAll( of MIXED )'
+  required from reflection-fields-errors.bas(N)
+=== hasattr, attrof on fields and types ===
+	error 361: Attribute not set here, check with HASATTR( ) first, KEY
+  in static for each, field 'a' of 'OTHER'
+  required from reflection-fields-errors.bas(N)
+	error 361: Attribute not set here, check with HASATTR( ) first, KEY
+	error 361: Attribute not set here, check with HASATTR( ) first, KEY
+  in static for each, field 'a' of 'OTHER'
+  required from reflection-fields-errors.bas(N)
+=== where an attribute cannot stand ===
+	error 360: Attribute not allowed on what follows it, KEY
+	error 360: Attribute not allowed on what follows it, KEY
+	error 360: Attribute not allowed on what follows it, KEY
+	error 360: Attribute not allowed on what follows it, KEY
+	error 360: Attribute not allowed on what follows it, KEY
+	error 4: Duplicated definition, KEY

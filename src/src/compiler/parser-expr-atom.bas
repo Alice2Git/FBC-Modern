@@ -481,7 +481,7 @@ private function hCheckId _
 		return expr
 	end if
 
-	'' HASATTR( ), ATTROF( ), ISSAME( )?
+	'' HASATTR( ), ATTROF( ), ISSAME( ), FIELDOF( )?
 	if( chain_ = NULL ) then
 		expr = cReflectFunction( )
 		if( expr ) then

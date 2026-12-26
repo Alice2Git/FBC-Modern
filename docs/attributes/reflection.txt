@@ -1,4 +1,4 @@
-REFLECTION -- asking the compiler about an ENUM or a type, at compile time
+REFLECTION -- asking the compiler about an ENUM or a TYPE, at compile time
 ==========================================================================
 
     type Text attribute
@@ -29,9 +29,35 @@ Everything here happens while compiling. The program gets the code that would
 have been written by hand -- above, three IFs -- and no table of names, no type
 information and no run time support.
 
--lang fb only. None of the words is reserved: 'enumof', 'hasattr', 'attrof',
-'issame', 'attribute' and 'each' stay usable as names, and a symbol of the
-program called 'hasattr', 'attrof' or 'issame' wins over the one described here.
+The same for the fields of a TYPE:
+
+    type IniKey attribute
+        Section as string
+        Key as string
+    end type
+
+    type Settings
+        [IniKey( "View", "Axes" )]    as boolean ShowAxes = true
+        [IniKey( "View", "Angle" )]   as long EdgeAngle = 30
+        as ustring Path                                 ' no attribute: not stored
+    end type
+
+    sub LoadInto( of T )( byref ini as const IniFile, byref x as T )
+        static for each f in fieldsof( T )
+            static if hasattr( f, IniKey ) then
+                fieldof( x, f ) = ReadKey( ini, attrof( f, IniKey ).Section, _
+                                           attrof( f, IniKey ).Key, fieldof( x, f ) )
+            end if
+        next
+    end sub
+
+'ReadKey' is an ordinary set of overloads, one per type of field. A field no
+overload takes is an error that names the field.
+
+-lang fb only. None of the words is reserved: 'enumof', 'fieldsof', 'fieldof',
+'hasattr', 'attrof', 'issame', 'attribute' and 'each' stay usable as names, and a
+symbol of the program called 'fieldof', 'hasattr', 'attrof' or 'issame' wins over
+the one described here.
 
 
 static if
@@ -92,6 +118,54 @@ in static if. 'v' by itself means nothing else and is error 120.
     that stands around it.
 
 
+static for each f in fieldsof( T )
+static for each f in fieldsof( T, base )
+----------------------------------------
+
+The body is compiled once for each field of the TYPE or UNION T, in the order
+they are declared. With ', base' the fields of the types it extends come first,
+starting from the topmost. The rules above hold here too.
+
+    f.Name          the name as written in the source, a string constant
+    f.Type          the type, usable wherever a type is: 'dim as f.Type x',
+                    'issame( f.Type, long )', 'sizeof( f.Type )', 'f.Type( 1, 2 )'
+    f.Index         0, 1, 2 ... in this loop
+    f.Offset        as offsetof( T, field )
+    f.Size          as sizeof( T.field ): of one element, if it is an array
+    f.IsArray       fixed or dynamic; f.Type is the type of an element
+    f.IsBitfield    f.Type and f.Size are those of the declared type
+    f.IsConst       declared 'as const'
+    f.InUnion       it shares its memory with other fields
+
+What it visits:
+
+  - Data fields only: no methods, properties, STATIC members, constants or ENUMs.
+  - The fields of an unnamed TYPE or UNION inside T, as fields of T.
+  - Only the fields the code around the loop could name. PRIVATE and PROTECTED
+    ones are skipped, unless the loop is in a place that has access, such as a
+    method of T. A skipped field that has an attribute of the program is error
+    202: it would otherwise be missing in silence.
+  - A type that is only declared forward is error 71, and one that is not a TYPE
+    or UNION is error 365.
+
+
+fieldof( x, f )
+---------------
+
+The field f of the object x, exactly as if 'x.field' had been written: it can be
+read, assigned, passed BYREF, indexed, followed by '.' or '->', used with '@',
+WITH, SWAP, REDIM, ERASE, LBOUND and UBOUND. CONST rules, bitfields and overloads
+behave as they do for 'x.field'.
+
+  - x is any expression that gives an object of type T, or of a type that extends
+    it. A pointer has to be dereferenced: 'fieldof( *p, f )'.
+  - f is the variable of a STATIC FOR EACH over fieldsof( ), else error 366.
+  - x is evaluated once each time 'fieldof( )' is written.
+  - With ', base', two fields with the same name are still two fields: 'fieldof( )'
+    reaches the hidden one.
+  - A deprecated field gives no warning here.
+
+
 issame( A, B )
 --------------
 
@@ -120,12 +194,14 @@ type (error 362), and it cannot be declared inside a procedure.
   - Arguments are constants. Those given by position come first, then those given
     by name. One that is left out takes the value from the declaration; if that
     has none, it is error 1.
-  - For now they can stand on an ENUM and on its constants. Anywhere else is
-    error 360.
+  - They can stand on an ENUM and its constants, on a TYPE or UNION and on its
+    fields. Anywhere else, a TYPE alias included, is error 360. On a generic TYPE
+    they hold for every instance.
+  - Before several fields declared together, '[A] as long x, y', it is on each.
 
 hasattr( s, A )
     True if s has the attribute A. s is the variable of a STATIC FOR EACH, or a
-    type. A may also be 'deprecated' or 'must_use'.
+    type, 'f.Type' included. A may also be 'deprecated' or 'must_use'.
 
 attrof( s, A ).Field
     The argument, a constant. A string is the literal itself. If s does not have
@@ -136,14 +212,20 @@ CHECKING FOR IT
 ---------------
 
     #if not defined( __FB_ATTRIBUTES__ )
-        #error "FBC-Modern 1.20.15 or later is needed"
-    #elseif __FB_ATTRIBUTES__ < 2
-        #error "FBC-Modern 1.20.15 or later is needed"
+        #error "FBC-Modern 1.20.17 or later is needed"
+    #elseif __FB_ATTRIBUTES__ < 3
+        #error "FBC-Modern 1.20.17 or later is needed"
     #endif
+
+It is 2 in 1.20.15 and 1.20.16, which have ENUMs only.
+
+A header that only declares a TYPE needs just the declarations of the attributes
+it uses. Keep them in a small header of their own, so that including it does not
+bring in the library that reads them.
 
 
 NOT THERE YET
 -------------
 
-The fields of a TYPE ('fieldsof'), attributes on them, and STATIC FOR inside a
-TYPE are later stages. See design.md.
+Attributes of the program's own on procedures, and STATIC FOR inside a TYPE. See
+design.md.

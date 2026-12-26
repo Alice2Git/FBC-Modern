@@ -1,8 +1,8 @@
 # Atribute și reflection la compile-time — propunere de design
 
 Stare: **aprobat** pe 2026-12-25 (reflection la compile-time, sintaxa `[Nume( ... )]`, atribut necunoscut = eroare).
-**Etapa 1 e făcută** în 1.20.14; ce s-a construit altfel decât aici e în §9. Etapele 2–5 nu au cod. Scris 2026-12-24,
-față de `fe5fea5`.
+**Etapele 1–3 sunt făcute** (1.20.14, 1.20.15, 1.20.17); ce s-a construit altfel decât aici e în §9. Etapele 4–5 nu au
+cod. Scris 2026-12-24, față de `fe5fea5`.
 
 Convenție: codul marcat **[propus]** nu compilează azi. Tot ce e prezentat ca fapt a fost citit în cod sau
 rulat cu `toolchains/fbc-modern-windows/fbc64.exe` (1.20.0, 2026-12-14); sondele sunt în §11.
@@ -461,6 +461,59 @@ Măsurat pe copii ale depozitelor, 2026-12-26:
 - **Nicio greșeală găsită:** valorile pe care funcțiile de azi nu le tratează par lăsate intenționat, judecând după nume (`none`,
   `count`, `undefined`).
   Câștigul rămas e că o valoare nouă nu mai poate fi uitată.
+
+### Etapa 3, așa cum a fost făcută
+
+Documentația pentru utilizator e în `reflection.txt`. Codul e aproape tot în `parser-static.bas`. Diferențe față de text:
+
+- **`fieldof( x, f )` nu are cod propriu de acces**: intră în parserul lui `x.camp` cu câmpul deja știut. De aceea merge
+  tot ce merge după un câmp: index, `->`, `redim`, `erase`, `with`, `@`, apelul printr-un pointer la procedură.
+- **`f.Type` e un tip obișnuit**, inclusiv ca argument de generic și ca apel de constructor, `f.Type( 1, 2 )`.
+- **În plus față de propunere:** `f.IsConst`.
+- **Două câmpuri cu același nume**, unul în bază și unul în tipul derivat, rămân distincte la `fieldsof( T, base )`.
+- **Atributele de user** nu se pun pe un alias (`type A as B`), pe proceduri sau pe câmpuri `static`: error 360.
+- **`for each e in fieldof( x, f )`** nu merge, pentru că nici `for each e in x.camp` nu merge azi (error 73). Un tablou
+  se parcurge cu `lbound` / `ubound`.
+
+Măsurat pe copii ale depozitelor, 2026-12-26. `IniLoadInto` și `IniStore` au fost scrise pe o copie a lui IniFilesKit;
+depozitele nu s-au schimbat.
+
+- **Nimic nu se schimbă în codul de azi.** 1079 de surse `.bas`, compilate cu 1.20.16 și 1.20.17 (gas64), dau aceleași mesaje; la cele 692
+  care se compilează singure asm-ul e identic, în afară de numărul versiunii. Informația de depanare (`-g`) e aceeași.
+- **Acceptarea:** `NPSEbmxViewer/ViewerSettings`, trecut pe atribute, dă aceleași valori citite și același ini, octet cu
+  octet, pe 1500 de fișiere (lipsă, parțiale, cu valori greșite, chei repetate, UTF-16, UTF-8, ANSI, CRLF, LF, CR), pe 64
+  și pe 32 de biți. Testele lui de setări trec. Fișierele sunt generate: pe acest PC nu există un ini real.
+- **Două aplicații nemigrate, simulate:** `PlateMarks` (intervale, culori) și `NPSFbViewer`, fiecare trecută întâi de mână pe
+  IniFilesKit, apoi pe atribute. Între cele două forme: aceleași valori și același ini, pe câte 800 de fișiere.
+
+  | Rânduri, `.bi` + `.bas` | Azi | IniFilesKit, de mână | IniFilesKit, cu atribute |
+  |---|---:|---:|---:|
+  | `NPSEbmxViewer` | — | 287 | 263 (-24) |
+  | `PlateMarks` | 379 | 291 (-88) | 250 (-41) |
+  | `NPSFbViewer` | 231 | 146 (-85) | 117 (-29) |
+
+- **Câștigul în rânduri e mic.** Cele trei pierd 94 de rânduri, iar IniFilesKit primește 118, o singură dată. Cea mai mare
+  parte din ce se șterge la `PlateMarks` și `NPSFbViewer` vine din trecerea pe IniFilesKit, nu din atribute. Un
+  câștig net ar trebui să apară abia cu `PlateMarksF` și `PlateMarksF6H2`, unde lista e la fel de lungă (nesimulate).
+- **Ce se câștigă de fapt:** un câmp apare într-un loc, nu în trei. Nu mai poate fi citit și uitat la scriere.
+- **Exe:** `NPSEbmxViewer` 1.454.080 → 1.453.056 de octeți; celelalte două, cu 512 octeți mai mici.
+- **Timpul de compilare** al fișierului cu setările: `NPSEbmxViewer` 1879 → 1879 ms, `PlateMarks` 1645 → 1726 ms,
+  `NPSFbViewer` 1553 → 1615 ms (gcc -O 2).
+- `NPSEbmxViewer` întreg s-a compilat doar cu un înlocuitor pentru verificarea licenței, pentru că `NPSLicenta.bi` lipsește
+  de pe acest PC. Aplicația nu a fost pornită.
+
+Pentru migrarea aplicațiilor:
+
+- **Atributele stau într-un header mic, separat** (`IniKeys.bi`). `ViewerSettings.bi` e inclus și de fereastră, iar
+  IniFilesKit nu se poate include lângă `windows.bi` (sub gcc, declarațiile Win32 se ciocnesc).
+- **Aceeași ciocnire** apare între IniFilesKit și `GetModuleFileNameW` declarat în `GuiSettings.bas` și
+  `ViewerSettings.bas`; se rezolvă cu `IniExeDir( )`.
+- **Opțiunile lui `NPSFbViewer`** sunt câmpurile lui `SnapshotOptions`, un tip din `NPSFb`: atributele trebuie puse acolo.
+  Un câmp (`ShellFrameSectionsAsDll`) nu e azi în ini.
+- **Rămân scrise de mână:** `Window=l,t,w,h,m`, culorile etichetelor (o cheie cu nume propriu pentru fiecare element) și
+  `FromCL`.
+- **IniFilesKit citește altfel valorile stricate** decât codul de azi: `12abc` e 12 azi și valoarea implicită după migrare.
+  Valorile corecte se citesc la fel (câte 800 de fișiere la fiecare din cele două aplicații).
 
 ### Teste și condiția de trecere mai departe
 

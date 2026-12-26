@@ -140,6 +140,23 @@ function symbFindAttrib _
 	wend
 end function
 
+'' Are vreun atribut declarat în program? Cele ale compilatorului nu contează.
+function symbHasUserAttribs( byval sym as FBSYMBOL ptr ) as integer
+	function = FALSE
+
+	if( (sym->stats and FB_SYMBSTATS_HASATTRIBS) = 0 ) then
+		exit function
+	end if
+
+	dim as FB_ATTRIBLINK ptr n = attribctx.hashtb(hBucket( sym ))
+	while( n )
+		if( (n->sym = sym) andalso (n->attrib->atype <> NULL) ) then
+			return TRUE
+		end if
+		n = n->next
+	wend
+end function
+
 '' ---- atribute declarate în program ----
 
 function symbNewAttribType( byval sym as FBSYMBOL ptr ) as FB_ATTRIBTYPE ptr

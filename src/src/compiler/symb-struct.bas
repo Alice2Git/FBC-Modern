@@ -448,6 +448,14 @@ function symbAddField _
 		exit function
 	end if
 
+	'' numele cum e scris, pentru 'f.Name' (vezi symbGetSourceName)
+	if( (id <> NULL) andalso ((attrib and FB_SYMBATTRIB_DESCRIPTOR) = 0) ) then
+		if( *sym->id.name <> *id ) then
+			sym->id.alias = ZstrAllocate( len( *id ) )
+			*sym->id.alias = *id
+		end if
+	end if
+
 	sym->lgt = lgt
 	sym->ofs = offset
 	symbVarInitFields( sym )

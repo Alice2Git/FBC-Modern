@@ -349,22 +349,29 @@ end function
 '':::::
 '' UdtMember       =   MemberId ('.' MemberId)*
 ''
+'' 'fld' e primul membru, dacă e deja știut și nu mai e de citit (FIELDOF).
+''
 function cUdtMember _
 	( _
 		byval dtype as integer, _
 		byval subtype as FBSYMBOL ptr, _
 		byval varexpr as ASTNODE ptr, _
 		byval check_array as integer, _
-		byval options as FB_PARSEROPT _
+		byval options as FB_PARSEROPT, _
+		byval fld as FBSYMBOL ptr _
 	) as ASTNODE ptr
 
 	'' note: assuming a pointer is being passed to this function
 	dim as integer is_ptr = TRUE, mask = typeGetConstMask( dtype )
 
+	dim as integer isknown = (fld <> NULL)
+
 	do
-		dim as FBSYMBOL ptr fld = hMemberId( subtype, FALSE )
-		if( fld = NULL ) then
-			return NULL
+		if( isknown = FALSE ) then
+			fld = hMemberId( subtype, FALSE )
+			if( fld = NULL ) then
+				return NULL
+			end if
 		end if
 
 		select case as const symbGetClass( fld )
@@ -389,7 +396,10 @@ function cUdtMember _
 
 		'' field?
 		case FB_SYMBCLASS_FIELD
-			lexSkipToken( LEXCHECK_POST_SUFFIX )
+			if( isknown = FALSE ) then
+				lexSkipToken( LEXCHECK_POST_SUFFIX )
+			end if
+			isknown = FALSE
 
 			'' make sure the field inherits the parent's constant mask
 			dtype = symbGetFullType( fld ) or mask
@@ -1421,25 +1431,15 @@ function cVariableEx _
 
 end function
 
-private function hImpField _
+'' Ce poate urma după un membru: index, pointer, apel printr-un pointer.
+private function hAfterMember _
 	( _
-		byval this_ as FBSYMBOL ptr, _
-		byval dtype as integer, _
-		byval subtype as FBSYMBOL ptr, _
-		byval check_array as integer, _
-		byval is_ptr as integer, _
-		byval options as FB_PARSEROPT _
+		byval varexpr as ASTNODE ptr, _
+		byval check_array as integer _
 	) as ASTNODE ptr
 
-	dim as ASTNODE ptr varexpr = any
-
-	if( is_ptr ) then
-		varexpr = astNewVAR( this_, , typeAddrOf( dtype ), subtype )
-	else
-		varexpr = astNewADDROF( astNewVAR( this_, , dtype, subtype ) )
-	end if
-
-	varexpr = cUdtMember( dtype, subtype, varexpr, check_array, options )
+	dim as integer dtype = any
+	dim as FBSYMBOL ptr subtype = any
 
 	if( varexpr = NULL ) then
 		return NULL
@@ -1462,6 +1462,51 @@ private function hImpField _
 	'' FuncPtrOrMemberDeref?
 	function = cFuncPtrOrMemberDeref( dtype, subtype, varexpr, is_funcptr, check_array )
 
+end function
+
+private function hImpField _
+	( _
+		byval this_ as FBSYMBOL ptr, _
+		byval dtype as integer, _
+		byval subtype as FBSYMBOL ptr, _
+		byval check_array as integer, _
+		byval is_ptr as integer, _
+		byval options as FB_PARSEROPT _
+	) as ASTNODE ptr
+
+	dim as ASTNODE ptr varexpr = any
+
+	if( is_ptr ) then
+		varexpr = astNewVAR( this_, , typeAddrOf( dtype ), subtype )
+	else
+		varexpr = astNewADDROF( astNewVAR( this_, , dtype, subtype ) )
+	end if
+
+	varexpr = cUdtMember( dtype, subtype, varexpr, check_array, options )
+
+	function = hAfterMember( varexpr, check_array )
+end function
+
+'' Câmpul 'fld' al obiectului 'expr', ca și cum '.camp' ar fi fost citit deja;
+'' indexul și ce mai urmează se citesc de aici.
+function cKnownField _
+	( _
+		byval expr as ASTNODE ptr, _
+		byval fld as FBSYMBOL ptr, _
+		byval check_array as integer _
+	) as ASTNODE ptr
+
+	'' ca în cMemberAccess( )
+	if( astIsCALL( expr ) ) then
+		expr = astBuildCallResultUdt( expr )
+	end if
+
+	dim as integer dtype = astGetFullType( expr )
+	dim as FBSYMBOL ptr subtype = astGetSubtype( expr )
+
+	expr = cUdtMember( dtype, subtype, astNewADDROF( expr ), check_array, 0, fld )
+
+	function = hAfterMember( expr, check_array )
 end function
 
 ''  WithVariable  = '.' UdtMember FuncPtrOrMemberDeref? .

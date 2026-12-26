@@ -1,8 +1,14 @@
-'' STATIC IF și STATIC FOR EACH, plus HASATTR, ATTROF și ISSAME
+'' STATIC IF și STATIC FOR EACH, plus HASATTR, ATTROF, ISSAME și FIELDOF
 ''
 ''     static for each v in enumof( E )
 ''         static if hasattr( v, Text ) then
 ''             if( x = v.Value ) then return attrof( v, Text ).Value
+''         end if
+''     next
+''
+''     static for each f in fieldsof( T )
+''         static if hasattr( f, IniKey ) then
+''             IniGet( ini, attrof( f, IniKey ).Key, fieldof( x, f ) )
 ''         end if
 ''     next
 ''
@@ -13,14 +19,14 @@
 '' STATIC IF nu reia nimic: tokens din ramurile nealese se sar, iar ramura aleasă
 '' se parsează pe loc, fără scope propriu, ca la #if.
 ''
-'' STATIC FOR EACH capturează corpul și îl reia pentru fiecare valoare, ca pe un
+'' STATIC FOR EACH capturează corpul și îl reia pentru fiecare valoare sau câmp, ca pe un
 '' corp de generic, dar în procedura curentă. Variabila buclei e un simbol
 '' obișnuit din scope-ul iterației (un CONST cu FB_SYMBSTATS_REFLECTVAR), deci
 '' regulile de vizibilitate sunt cele ale limbajului.
 ''
-'' Niciun cuvânt nou nu e rezervat: 'enumof' contează doar după IN, iar HASATTR,
-'' ATTROF și ISSAME doar urmate de '(' și doar dacă nu există un simbol cu numele
-'' acela.
+'' Niciun cuvânt nou nu e rezervat: 'enumof' și 'fieldsof' contează doar după IN, iar
+'' HASATTR, ATTROF, ISSAME și FIELDOF doar urmate de '(' și doar dacă nu există un
+'' simbol cu numele acela.
 ''
 '' chng: dec/2026 written
 
@@ -401,6 +407,25 @@ end function
 
 '' ---- STATIC FOR EACH ----
 
+'' Ce parcurge bucla: constantele unui ENUM sau câmpurile unui TYPE.
+type REFLECTLIST
+	count       as integer
+	size        as integer
+	syms        as FBSYMBOL ptr ptr
+end type
+
+'' bucle STATIC FOR EACH peste câmpuri, în curs
+dim shared as integer fieldloops
+
+private sub hListAdd( byref list as REFLECTLIST, byval sym as FBSYMBOL ptr )
+	if( list.count = list.size ) then
+		list.size = iif( list.size = 0, 16, list.size * 2 )
+		list.syms = xreallocate( list.syms, list.size * sizeof( FBSYMBOL ptr ) )
+	end if
+	list.syms[list.count] = sym
+	list.count += 1
+end sub
+
 '' Prima constantă a unui ENUM, de la 'sym' încolo.
 ''
 '' După subtype, nu după tabelă: constantele unui ENUM dintr-un bloc EXTERN stau
@@ -417,15 +442,85 @@ private function hNextEnumElm( byval sym as FBSYMBOL ptr, byval e as FBSYMBOL pt
 	function = sym
 end function
 
-'' Variabila buclei: un CONST local, legat de constanta din ENUM.
-private sub hAddLoopVar( byval id as zstring ptr, byval elm as FBSYMBOL ptr )
+private sub hListEnum( byref list as REFLECTLIST, byval e as FBSYMBOL ptr )
+	dim as FBSYMBOL ptr elm = symbGetEnumSymbTbHead( e )
+	if( elm = NULL ) then
+		elm = e->next
+	end if
+
+	for i as integer = 1 to symbGetEnumElements( e )
+		elm = hNextEnumElm( elm, e )
+		if( elm = NULL ) then
+			exit for
+		end if
+		hListAdd( list, elm )
+		elm = elm->next
+	next
+end sub
+
+'' Câmpurile lui 'udt' la care codul de aici are acces, în ordinea declarării;
+'' cu 'withbase', întâi cele moștenite.
+''
+'' Un câmp la care nu are acces, dar cu un atribut din program, e o eroare:
+'' altfel ar lipsi în tăcere din ce face bucla. FALSE dacă a fost una.
+private function hListFields _
+	( _
+		byref list as REFLECTLIST, _
+		byval udt as FBSYMBOL ptr, _
+		byval withbase as integer, _
+		byval forline as integer _
+	) as integer
+
+	function = TRUE
+
+	if( withbase andalso (udt->udt.base <> NULL) ) then
+		if( hListFields( list, symbGetSubtype( udt->udt.base ), TRUE, forline ) = FALSE ) then
+			function = FALSE
+		end if
+	end if
+
+	dim as FBSYMBOL ptr fld = symbUdtGetFirstField( udt )
+	while( fld )
+		'' fără descriptorul unui tablou dinamic și fără câmpurile adăugate de
+		'' compilator, 'base$' și 'vptr$'
+		if( ((fld->attrib and FB_SYMBATTRIB_DESCRIPTOR) = 0) andalso _
+		    (instr( *symbGetName( fld ), "$" ) = 0) ) then
+			if( symbCheckAccess( fld ) ) then
+				hListAdd( list, fld )
+			elseif( symbHasUserAttribs( fld ) ) then
+				errReportEx( FB_ERRMSG_ILLEGALMEMBERACCESS, _
+				             symbTypeToStr( FB_DATATYPE_STRUCT, udt ) + "." + *symbGetSourceName( fld ), _
+				             forline )
+				function = FALSE
+			end if
+		end if
+		fld = symbUdtGetNextField( fld )
+	wend
+end function
+
+'' Variabila buclei: un CONST local, legat de constanta din ENUM sau de câmp.
+private sub hAddLoopVar _
+	( _
+		byval id as zstring ptr, _
+		byval elm as FBSYMBOL ptr, _
+		byval index as integer _
+	)
+
+	dim as integer dtype = FB_DATATYPE_INTEGER
+	dim as FBSYMBOL ptr subtype = NULL
+	if( symbIsField( elm ) = FALSE ) then
+		dtype = FB_DATATYPE_ENUM
+		subtype = symbGetSubtype( elm )
+	end if
+
 	'' ca variabila lui FOR EACH, ascunde orice are deja numele acesta
 	dim as FBSYMBOL ptr v = symbNewSymbol( FB_SYMBOPT_DOHASH or FB_SYMBOPT_NODUPCHECK, _
 	                                       NULL, NULL, NULL, _
 	                                       FB_SYMBCLASS_CONST, id, NULL, _
-	                                       FB_DATATYPE_ENUM, symbGetSubtype( elm ), _
+	                                       dtype, subtype, _
 	                                       FB_SYMBATTRIB_NONE, FB_PROCATTRIB_NONE )
 	v->val.value.s = elm
+	v->ofs = index
 	v->val.hassuffix = FALSE
 	v->stats or= FB_SYMBSTATS_REFLECTVAR
 end sub
@@ -435,6 +530,8 @@ private sub hStaticForIteration _
 	( _
 		byval id as zstring ptr, _
 		byval elm as FBSYMBOL ptr, _
+		byval index as integer, _
+		byval owner as FBSYMBOL ptr, _
 		byref text as string, _
 		byval bodyline as integer, _
 		byval forline as integer _
@@ -454,11 +551,13 @@ private sub hStaticForIteration _
 	dim as FB_CMPSTMTSTK ptr outerfor = parser.stmt.for
 	parser.stmt.for = NULL
 
-	hAddLoopVar( id, elm )
+	hAddLoopVar( id, elm, index )
 
-	dim as string desc = *symbGetConstName( elm ) + "' of '" + _
-	                     symbTypeToStr( FB_DATATYPE_ENUM, symbGetSubtype( elm ) )
-	errPushInstLocation( strptr( desc ), @env.inf.name, forline, @"in static for each, value" )
+	dim as integer isfield = symbIsField( elm )
+	dim as string desc = *symbGetSourceName( elm ) + "' of '" + _
+	                     symbTypeToStr( iif( isfield, FB_DATATYPE_STRUCT, FB_DATATYPE_ENUM ), owner )
+	errPushInstLocation( strptr( desc ), @env.inf.name, forline, _
+	                     iif( isfield, @"in static for each, field", @"in static for each, value" ) )
 
 	'' ca la antetul unui lambda: sfârșitul textului nu e sfârșitul modulului
 	env.includerec += 1
@@ -495,7 +594,8 @@ private sub hStaticForIteration _
 	cCompStmtPop( stk )
 end sub
 
-'' StaticForStmt  =  STATIC FOR EACH ID IN ENUMOF '(' SymbolType ')' EOL
+'' StaticForStmt  =  STATIC FOR EACH ID IN
+''                   (ENUMOF '(' SymbolType ')' | FIELDSOF '(' SymbolType (',' BASE)? ')') EOL
 ''                   ... NEXT .
 private sub cStaticFor( )
 	dim as zstring * FB_MAXNAMELEN+1 id
@@ -505,6 +605,7 @@ private sub cStaticFor( )
 	dim as longint lgt = any
 	dim as FBSYMBOL ptr subtype = NULL
 	dim as SCANNER sc = any
+	dim as integer isfields = FALSE, withbase = FALSE
 
 	dim as integer isallowed = cCompStmtIsAllowed( FB_CMPSTMT_MASK_CODE )
 
@@ -535,8 +636,11 @@ private sub cStaticFor( )
 		end if
 
 		if( hMatchIdOrKw( "ENUMOF", LEXCHECK_POST_SUFFIX ) = FALSE ) then
-			errReport( FB_ERRMSG_EXPECTEDENUMOF )
-			exit do
+			if( hMatchIdOrKw( "FIELDSOF", LEXCHECK_POST_SUFFIX ) = FALSE ) then
+				errReport( FB_ERRMSG_EXPECTEDENUMOF )
+				exit do
+			end if
+			isfields = TRUE
 		end if
 
 		if( hMatch( CHAR_LPRNT ) = FALSE ) then
@@ -544,14 +648,33 @@ private sub cStaticFor( )
 			exit do
 		end if
 
+		dim as integer wanted = iif( isfields, FB_DATATYPE_STRUCT, FB_DATATYPE_ENUM )
+		dim as integer typeerr = iif( isfields, FB_ERRMSG_EXPECTEDTYPEORUNION, FB_ERRMSG_EXPECTEDENUMTYPE )
+
 		if( cSymbolType( dtype, subtype, lgt, isfixlenstr ) = FALSE ) then
-			errReport( FB_ERRMSG_EXPECTEDENUMTYPE )
+			errReport( typeerr )
 			exit do
 		end if
 
-		if( typeGetDtAndPtrOnly( dtype ) <> FB_DATATYPE_ENUM ) then
-			errReportEx( FB_ERRMSG_EXPECTEDENUMTYPE, symbTypeToStr( dtype, subtype ) )
+		if( typeGetDtAndPtrOnly( dtype ) <> wanted ) then
+			errReportEx( typeerr, symbTypeToStr( dtype, subtype ) )
 			exit do
+		end if
+
+		if( isfields ) then
+			'' încă în curs de declarare?
+			if( subtype->udt.retdtype = FB_DATATYPE_INVALID ) then
+				errReportEx( FB_ERRMSG_INCOMPLETETYPE, symbTypeToStr( dtype, subtype ) )
+				exit do
+			end if
+
+			if( hMatch( CHAR_COMMA ) ) then
+				if( hMatchIdOrKw( "BASE", LEXCHECK_POST_SUFFIX ) = FALSE ) then
+					errReport( FB_ERRMSG_SYNTAXERROR )
+					exit do
+				end if
+				withbase = TRUE
+			end if
 		end if
 
 		if( hMatch( CHAR_RPRNT ) = FALSE ) then
@@ -592,27 +715,28 @@ private sub cStaticFor( )
 	dim as string text = genFlattenTokens( sc.head, bodyline )
 	genFreeTokens( sc.head )
 
-	dim as FBSYMBOL ptr elm = symbGetEnumSymbTbHead( subtype )
-	if( elm = NULL ) then
-		elm = subtype->next
+	dim as REFLECTLIST list
+	if( isfields ) then
+		isok = hListFields( list, subtype, withbase, forline )
+	else
+		hListEnum( list, subtype )
 	end if
 
-	errors = errGetCount( )
-	for i as integer = 1 to symbGetEnumElements( subtype )
-		elm = hNextEnumElm( elm, subtype )
-		if( elm = NULL ) then
-			exit for
-		end if
+	if( isok ) then
+		errors = errGetCount( )
+		fieldloops += iif( isfields, 1, 0 )
+		for i as integer = 0 to list.count-1
+			hStaticForIteration( @id, list.syms[i], i, subtype, text, bodyline, forline )
 
-		hStaticForIteration( @id, elm, text, bodyline, forline )
+			'' aceeași eroare s-ar repeta la fiecare valoare
+			if( (errGetCount( ) <> errors) orelse (fbShouldContinue( ) = FALSE) ) then
+				exit for
+			end if
+		next
+		fieldloops -= iif( isfields, 1, 0 )
+	end if
 
-		'' aceeași eroare s-ar repeta la fiecare valoare
-		if( (errGetCount( ) <> errors) orelse (fbShouldContinue( ) = FALSE) ) then
-			exit for
-		end if
-
-		elm = elm->next
-	next
+	deallocate( list.syms )
 end sub
 
 '' StaticStmt  =  StaticIfStmt | StaticForStmt .
@@ -639,7 +763,7 @@ end function
 
 '' ---- expresii ----
 
-'' Constanta din ENUM pe care o reprezintă 'chain_', sau NULL.
+'' Constanta din ENUM sau câmpul pe care îl reprezintă 'chain_', sau NULL.
 private function hLoopVarElm( byval chain_ as FBSYMCHAIN ptr ) as FBSYMBOL ptr
 	if( chain_ ) then
 		if( symbIsReflectVar( chain_->sym ) ) then
@@ -649,9 +773,87 @@ private function hLoopVarElm( byval chain_ as FBSYMCHAIN ptr ) as FBSYMBOL ptr
 	function = NULL
 end function
 
+'' Urmează 'f.Type'? Atunci trece de el și întoarce câmpul al cărui tip e, altfel
+'' NULL. La intrare tokenul curent e numele lui 'sym'.
+function cReflectVarType( byval sym as FBSYMBOL ptr ) as FBSYMBOL ptr
+	function = NULL
+
+	if( symbIsReflectVar( sym ) = FALSE ) then
+		exit function
+	end if
+
+	dim as FBSYMBOL ptr fld = sym->val.value.s
+	if( symbIsField( fld ) = FALSE ) then
+		exit function
+	end if
+
+	if( lexGetLookAhead( 1, LEXCHECK_NOPERIOD ) <> CHAR_DOT ) then
+		exit function
+	end if
+	if( ucase( *lexGetLookAheadText( 2, LEXCHECK_NOPERIOD ) ) <> "TYPE" ) then
+		exit function
+	end if
+
+	'' ID '.' TYPE
+	lexSkipToken( LEXCHECK_NOPERIOD or LEXCHECK_POST_SUFFIX )
+	lexSkipToken( LEXCHECK_NOPERIOD )
+	lexSkipToken( LEXCHECK_POST_SUFFIX )
+
+	function = fld
+end function
+
+private function hBoolConst( byval value as integer ) as ASTNODE ptr
+	function = astNewCONSTi( value <> FALSE, FB_DATATYPE_BOOLEAN )
+end function
+
+'' f.Name, f.Index ... f.Type( argumente ), după '.'
+private function hReflectField( byval sym as FBSYMBOL ptr ) as ASTNODE ptr
+	dim as FBSYMBOL ptr fld = sym->val.value.s
+	dim as string id = ucase( *lexGetText( ) )
+
+	lexSkipToken( LEXCHECK_POST_SUFFIX )
+
+	select case id
+	case "NAME"
+		function = astNewCONSTstr( symbGetSourceName( fld ) )
+	case "INDEX"
+		function = astNewCONSTi( sym->ofs )
+	case "OFFSET"
+		function = astNewCONSTi( symbGetOfs( fld ) )
+	case "SIZE"
+		function = astNewCONSTi( symbGetSizeOf( fld ) )
+	case "ISARRAY"
+		function = hBoolConst( symbGetArrayDimensions( fld ) <> 0 )
+	case "ISBITFIELD"
+		function = hBoolConst( symbFieldIsBitfield( fld ) )
+	case "ISCONST"
+		function = hBoolConst( typeIsConst( symbGetFullType( fld ) ) )
+	case "INUNION"
+		function = hBoolConst( symbGetIsUnionField( fld ) orelse _
+		                       symbGetUDTIsUnion( symbGetParent( fld ) ) )
+
+	'' un obiect nou, ca 'Tip( argumente )'
+	case "TYPE"
+		if( symbGetType( fld ) = FB_DATATYPE_STRUCT ) then
+			dim as FBSYMBOL ptr udt = symbGetSubtype( fld )
+			if( symbGetCompCtorHead( udt ) ) then
+				hComplainIfAbstractClass( FB_DATATYPE_STRUCT, udt )
+				return cStrIdxOrMemberDeref( cCtorCall( udt ) )
+			end if
+		end if
+		errReport( FB_ERRMSG_SYNTAXERROR )
+		function = astNewCONSTi( 0 )
+
+	case else
+		errReportEx( FB_ERRMSG_ELEMENTNOTDEFINED, id )
+		function = astNewCONSTi( 0 )
+	end select
+end function
+
 '' v.Name, v.Value
 function cReflectVar( byval sym as FBSYMBOL ptr ) as ASTNODE ptr
 	dim as FBSYMBOL ptr elm = sym->val.value.s
+	dim as integer isfield = symbIsField( elm )
 
 	'' ID
 	lexSkipToken( LEXCHECK_NOPERIOD or LEXCHECK_POST_SUFFIX )
@@ -659,14 +861,18 @@ function cReflectVar( byval sym as FBSYMBOL ptr ) as ASTNODE ptr
 	'' '.'
 	if( lexGetToken( ) <> CHAR_DOT ) then
 		errReport( FB_ERRMSG_EXPECTEDPERIOD )
-		return astBuildConst( elm )
+		return iif( isfield, astNewCONSTi( 0 ), astBuildConst( elm ) )
 	end if
 	lexSkipToken( LEXCHECK_NOPERIOD )
+
+	if( isfield ) then
+		return hReflectField( sym )
+	end if
 
 	select case ucase( *lexGetText( ) )
 	case "NAME"
 		lexSkipToken( LEXCHECK_POST_SUFFIX )
-		function = astNewCONSTstr( symbGetConstName( elm ) )
+		function = astNewCONSTstr( symbGetSourceName( elm ) )
 
 	case "VALUE"
 		lexSkipToken( LEXCHECK_POST_SUFFIX )
@@ -699,7 +905,14 @@ private function hAttribQuery _
 	lexSkipToken( LEXCHECK_POST_SUFFIX )
 	lexSkipToken( )
 
+	'' 'f', nu 'f.Type'
 	sym = hLoopVarElm( lexGetSymChain( ) )
+	if( sym ) then
+		if( lexGetLookAhead( 1, LEXCHECK_NOPERIOD ) = CHAR_DOT ) then
+			sym = NULL
+		end if
+	end if
+
 	if( sym ) then
 		lexSkipToken( LEXCHECK_POST_SUFFIX )
 	else
@@ -867,7 +1080,130 @@ private function cIsSame( ) as ASTNODE ptr
 	                         FB_DATATYPE_BOOLEAN )
 end function
 
-'' Un nume fără niciun simbol vizibil: e una din cele trei?  NULL dacă nu.
+'' Începe aici un FIELDOF( )?  De întrebat doar unde ar putea fi și un nume nou:
+'' 'redim fieldof( 1 to 3 ) as long' declară un tablou. Contează doar unde există o
+'' variabilă de buclă, adică în buclă sau într-un lambda scris în ea.
+function cIsFieldOf( ) as integer
+	function = FALSE
+
+	if( (env.clopt.lang <> FB_LANG_FB) orelse (lexGetClass( ) <> FB_TKCLASS_IDENTIFIER) ) then
+		exit function
+	end if
+	if( (lexGetSymChain( ) <> NULL) orelse (ucase( *lexGetText( ) ) <> "FIELDOF") ) then
+		exit function
+	end if
+	if( lexGetLookAhead( 1 ) <> CHAR_LPRNT ) then
+		exit function
+	end if
+
+	if( fieldloops > 0 ) then
+		return TRUE
+	end if
+
+	if( symb.sitetypes ) then
+		dim as FB_SITETYPE ptr n = symb.sitetypes->head
+		while( n )
+			if( symbIsReflectVar( n->sym ) ) then
+				if( symbIsField( n->sym->val.value.s ) ) then
+					return TRUE
+				end if
+			end if
+			n = n->next
+		wend
+	end if
+end function
+
+'' FIELDOF '(' Expression ',' f ')' și ce poate urma după un câmp
+''
+'' La fel ca 'x.camp': se citește, se scrie, are adresă, se indexează.
+private function cFieldOf( ) as ASTNODE ptr
+	'' ca într-o paranteză (cParentExpression), indiferent unde e scris
+	dim as integer eqinparens = fbGetEqInParensOnly( )
+	dim as integer gtinparens = fbGetGtInParensOnly( )
+	dim as integer idxinparens = fbGetIdxInParensOnly( )
+	dim as integer isexpr = fbGetIsExpression( )
+	dim as integer checkarray = fbGetCheckArray( )
+	dim as integer prntopt = fbGetPrntOptional( )
+	fbSetEqInParensOnly( FALSE )
+	fbSetGtInParensOnly( FALSE )
+	fbSetIdxInParensOnly( FALSE )
+	fbSetIsExpression( TRUE )
+	fbSetCheckArray( TRUE )
+	fbSetPrntOptional( FALSE )
+
+	'' FIELDOF '('
+	lexSkipToken( LEXCHECK_POST_SUFFIX )
+	lexSkipToken( )
+
+	dim as ASTNODE ptr expr = cExpression( )
+
+	fbSetEqInParensOnly( eqinparens )
+	fbSetGtInParensOnly( gtinparens )
+	fbSetIdxInParensOnly( idxinparens )
+	fbSetIsExpression( isexpr )
+	fbSetCheckArray( checkarray )
+	fbSetPrntOptional( prntopt )
+
+	dim as FBSYMBOL ptr fld = NULL
+	do
+		if( expr = NULL ) then
+			errReport( FB_ERRMSG_EXPECTEDEXPRESSION )
+			exit do
+		end if
+
+		if( hMatch( CHAR_COMMA ) = FALSE ) then
+			errReport( FB_ERRMSG_EXPECTEDCOMMA )
+			exit do
+		end if
+
+		fld = hLoopVarElm( lexGetSymChain( ) )
+		if( fld ) then
+			if( symbIsField( fld ) = FALSE ) then
+				fld = NULL
+			end if
+		end if
+		if( fld = NULL ) then
+			errReport( FB_ERRMSG_EXPECTEDFIELDVAR )
+			exit do
+		end if
+		lexSkipToken( LEXCHECK_POST_SUFFIX )
+
+		if( hMatch( CHAR_RPRNT ) = FALSE ) then
+			errReport( FB_ERRMSG_EXPECTEDRPRNT )
+			fld = NULL
+			exit do
+		end if
+
+		'' câmpul e al tipului lui x sau al unei baze a lui?
+		dim as FBSYMBOL ptr owner = symbGetParent( fld )
+		while( symbGetUDTIsAnon( owner ) )
+			owner = symbGetUDTAnonParent( owner )
+		wend
+
+		dim as FBSYMBOL ptr udt = NULL
+		if( (typeGetDtAndPtrOnly( astGetFullType( expr ) ) = FB_DATATYPE_STRUCT) andalso _
+		    (astIsNIDXARRAY( expr ) = FALSE) ) then
+			udt = astGetSubtype( expr )
+		end if
+		if( udt <> owner ) then
+			if( symbGetUDTBaseLevel( udt, owner ) = 0 ) then
+				errReportEx( FB_ERRMSG_TYPEMISMATCH, _
+				             "FIELDOF( ), expected " + symbTypeToStr( FB_DATATYPE_STRUCT, owner ) )
+				astDelTree( expr )
+				return astNewCONSTi( 0 )
+			end if
+		end if
+
+		return cKnownField( expr, fld, checkarray )
+	loop while( FALSE )
+
+	'' error recovery
+	hSkipUntil( CHAR_RPRNT, TRUE )
+	astDelTree( expr )
+	function = astNewCONSTi( 0 )
+end function
+
+'' Un nume fără niciun simbol vizibil: e una din cele patru?  NULL dacă nu.
 function cReflectFunction( ) as ASTNODE ptr
 	function = NULL
 
@@ -881,7 +1217,7 @@ function cReflectFunction( ) as ASTNODE ptr
 
 	dim as string id = ucase( *lexGetText( ) )
 	select case id
-	case "HASATTR", "ATTROF", "ISSAME"
+	case "HASATTR", "ATTROF", "ISSAME", "FIELDOF"
 	case else
 		exit function
 	end select
@@ -894,5 +1230,6 @@ function cReflectFunction( ) as ASTNODE ptr
 	case "HASATTR" : function = cHasAttr( )
 	case "ATTROF"  : function = cAttrOf( )
 	case "ISSAME"  : function = cIsSame( )
+	case "FIELDOF" : function = cFieldOf( )
 	end select
 end function

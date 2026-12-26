@@ -341,11 +341,13 @@ declare sub cAttribTypeDecl _
 		byval attribs as FB_ATTRIB ptr _
 	)
 
-'' STATIC IF, STATIC FOR EACH, HASATTR, ATTROF, ISSAME (parser-static.bas)
+'' STATIC IF, STATIC FOR EACH, HASATTR, ATTROF, ISSAME, FIELDOF (parser-static.bas)
 declare function cStaticStmt( ) as integer
 declare function cStaticIfNext( ) as integer
 declare function cReflectVar( byval sym as FBSYMBOL ptr ) as ASTNODE ptr
+declare function cReflectVarType( byval sym as FBSYMBOL ptr ) as FBSYMBOL ptr
 declare function cReflectFunction( ) as ASTNODE ptr
+declare function cIsFieldOf( ) as integer
 declare sub cDisallowAttribs( byval attribs as FB_ATTRIB ptr )
 declare sub cApplyAttribs _
 	( _
@@ -828,7 +830,15 @@ declare function cUdtMember _
 		byval subtype as FBSYMBOL ptr, _
 		byval varexpr as ASTNODE ptr, _
 		byval check_array as integer, _
-		byval options as FB_PARSEROPT = 0 _
+		byval options as FB_PARSEROPT = 0, _
+		byval fld as FBSYMBOL ptr = NULL _
+	) as ASTNODE ptr
+
+declare function cKnownField _
+	( _
+		byval expr as ASTNODE ptr, _
+		byval fld as FBSYMBOL ptr, _
+		byval check_array as integer _
 	) as ASTNODE ptr
 
 declare sub cUdtTypeMember _

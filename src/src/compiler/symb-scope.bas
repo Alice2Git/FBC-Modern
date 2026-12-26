@@ -188,6 +188,7 @@ private sub hAddSiteReflectVar( byref list as FB_SITETYPES ptr, byval src as FBS
 	v->hash.index = hashHash( v->id.name )
 	v->stats or= FB_SYMBSTATS_REFLECTVAR
 	v->val = src->val
+	v->ofs = src->ofs
 
 	hAddSiteType( list, v )
 end sub

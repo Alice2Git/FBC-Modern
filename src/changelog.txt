@@ -1,3 +1,17 @@
+Version 1.20.17
+
+[added]
+- Compile time reflection on the fields of a TYPE or UNION, see
+  docs/attributes/reflection.txt: 'static for each f in fieldsof( T )' repeats
+  its body for each field, 'fieldsof( T, base )' includes inherited ones, with
+  'f.Name', 'f.Type', 'f.Index', 'f.Offset', 'f.Size', 'f.IsArray',
+  'f.IsBitfield', 'f.IsConst' and 'f.InUnion'; 'fieldof( x, f )' is that field
+  of the object x, usable like 'x.field'.
+- Attributes declared by the program can stand on a TYPE or UNION and on fields.
+- __FB_ATTRIBUTES__ is 3 now.
+  Tests: tests/structs/reflection-fields.bas,
+  tests/errors/reflection-fields-errors.bas.
+
 Version 1.20.16
 
 [fixed]

@@ -1497,10 +1497,11 @@ function cVarDecl _
 			'' anything else indicates an expression too, e.g.
 			'' 'foo.bar' or 'foo->bar' or 'foo[bar]'. Unless it's
 			'' an AS or EOL that's following.
+			'' 'fieldof( x, f )(1 to 2)' is an expression too.
 			'' Note: namespace prefix was parsed above already.
 
 			maybe_expr = FALSE
-			if( lexGetToken( ) = CHAR_LPRNT ) then
+			if( (lexGetToken( ) = CHAR_LPRNT) orelse cIsFieldOf( ) ) then
 				maybe_expr = TRUE
 			else
 				select case( lexGetLookAhead( 1 ) )

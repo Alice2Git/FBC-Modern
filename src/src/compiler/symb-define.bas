@@ -252,7 +252,7 @@ end function
 '' etapă din docs/attributes/design.md. 0 = nu se pot folosi aici.
 private function hDefAttributes_cb() as string static
 	'' crește cu fiecare etapă din docs/attributes/design.md
-	function = iif( env.clopt.lang = FB_LANG_FB, "2", "0" )
+	function = iif( env.clopt.lang = FB_LANG_FB, "3", "0" )
 end function
 
 private function hDefBackend_cb() as string static
