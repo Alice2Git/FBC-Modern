@@ -23,6 +23,7 @@ type ERRINSTLOCATION
 	'' replayed body are followed by this chain, innermost first:
 	''     in instantiation of 'Box( of MyStruct )'
 	''     required from app.bas(88)
+	what                    as const zstring ptr
 	desc            as zstring ptr          '' e.g. "Box( of MyStruct )"
 	fname           as zstring ptr          '' where the instantiation was asked for
 	linenum         as integer
@@ -477,6 +478,10 @@ declare function hMakeParamDesc _
 		/'FB_ERRMSG_GENERICMETHOD                      '/ @"Generic methods are not supported, a member cannot have type parameters of its own; use a generic SUB or FUNCTION taking the object as a parameter", _
 		/'FB_ERRMSG_UNKNOWNATTRIBUTE                   '/ @"Unknown attribute", _
 		/'FB_ERRMSG_ATTRIBUTENOTALLOWED                '/ @"Attribute not allowed on what follows it", _
+		/'FB_ERRMSG_ATTRIBUTENOTSET                    '/ @"Attribute not set here, check with HASATTR( ) first", _
+		/'FB_ERRMSG_ATTRIBUTEISNOTATYPE                '/ @"An attribute is not a data type, it can only be written between '[' and ']'", _
+		/'FB_ERRMSG_EXPECTEDENUMOF                     '/ @"Expected ENUMOF( <enum> )", _
+		/'FB_ERRMSG_EXPECTEDENUMTYPE                   '/ @"Expected an ENUM", _
 		/'FB_ERRMSGS                                   '/ @"FB_ERRMSGS"  _
 	}
 
@@ -592,7 +597,7 @@ private sub hPrintInstChain( )
 
 	l = listGetTail( @errctx.instlocations )
 	while( l <> NULL )
-		print "  in instantiation of '"; *l->desc; "'"
+		print "  "; *l->what; " '"; *l->desc; "'"
 		if( l->fname ) then
 			if( len( *l->fname ) > 0 ) then
 				print "  required from "; *l->fname; "("; str( l->linenum ); ")"
@@ -609,10 +614,12 @@ sub errPushInstLocation _
 	( _
 		byval desc as zstring ptr, _
 		byval fname as zstring ptr, _
-		byval linenum as integer _
+		byval linenum as integer, _
+		byval what as const zstring ptr _
 	)
 
 	dim as ERRINSTLOCATION ptr l = listNewNode( @errctx.instlocations )
+	l->what = iif( what <> NULL, what, @"in instantiation of" )
 	l->desc = desc
 	l->fname = fname
 	l->linenum = linenum

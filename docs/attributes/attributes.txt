@@ -23,6 +23,9 @@ may come in between, and several lists may follow one another.
 Attributes exist at compile time only. They add nothing to the program: no
 data, no code, no change in a type's layout.
 
+This file is about the two attributes the compiler knows. A program can declare
+its own and read them back at compile time: see reflection.txt.
+
 
 WHERE AN ATTRIBUTE CAN STAND
 ----------------------------
@@ -99,9 +102,10 @@ field used by the type's own methods is reported once per instance.
 __FB_ATTRIBUTES__
 -----------------
 
-1 in this version, 0 outside -lang fb, where '[' keeps its old errors. It will
-grow with each step of the plan in design.md. An older compiler does not define
-it, so a header that uses attributes can say so:
+1 in 1.20.14, 2 since 1.20.15, which adds what is in reflection.txt; 0 outside
+-lang fb, where '[' keeps its old errors. It will grow with each step of the plan
+in design.md. An older compiler does not define it, so a header that uses
+attributes can say so:
 
     #if not defined( __FB_ATTRIBUTES__ )
         #error "this library needs FBC-Modern 1.20.14 or later"
@@ -121,5 +125,5 @@ To keep building on older compilers, hide the attribute in a macro:
 NOT THERE YET
 -------------
 
-Attributes defined by the program and reading them back at compile time are later
-stages. See design.md.
+Attributes of the program's own stand only on an ENUM and its constants for now;
+fields, types and procedures are later stages. See design.md.

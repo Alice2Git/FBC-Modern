@@ -481,6 +481,14 @@ private function hCheckId _
 		return expr
 	end if
 
+	'' HASATTR( ), ATTROF( ), ISSAME( )?
+	if( chain_ = NULL ) then
+		expr = cReflectFunction( )
+		if( expr ) then
+			return expr
+		end if
+	end if
+
 	'' try to alloc an implicit variable..
 	if( env.clopt.lang <> FB_LANG_QB ) then
 		if( lexGetClass( ) <> FB_TKCLASS_IDENTIFIER ) then

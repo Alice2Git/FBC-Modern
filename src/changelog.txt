@@ -1,3 +1,19 @@
+Version 1.20.15
+
+[added]
+- Compile time reflection on ENUMs, see docs/attributes/reflection.txt:
+  'static for each v in enumof( E )' repeats its body for each constant of an
+  ENUM, with 'v.Name' and 'v.Value' as constants; 'static if' compiles only the
+  chosen branch, in generics too; 'issame( A, B )' compares two types.
+- Attributes declared by the program, 'type X attribute', on an ENUM and its
+  constants, read back with 'hasattr( s, X )' and 'attrof( s, X ).field'.
+- __FB_ATTRIBUTES__ is 2 now.
+
+[fixed]
+- -pp, inside the bodies of generics and lambdas, doubled the quotes of string
+  literals and wrote comments as code.
+  Tests: tests/structs/reflection.bas, tests/errors/reflection-errors.bas.
+
 Version 1.20.14
 
 [added]

@@ -5,6 +5,25 @@ Versiunea FBC-Modern e în `src/src/compiler/fb.bi` (`FB_VER_MAJOR` / `FB_VER_MI
 Lista completă, în engleză, e în `src/changelog.txt`. Compilatoarele gata făcute din `toolchains/`
 arată versiunea cu care au fost reconstruite ultima dată.
 
+## 1.20.15 — 2026-12-26
+
+Adăugat
+- Reflection la compilare pentru ENUM, fără date sau cod în plus în program:
+  - `static for each v in enumof( E )` repetă corpul pentru fiecare valoare; `v.Name` și `v.Value` sunt constante.
+  - `static if` / `elseif` / `else` compilează doar ramura aleasă. Merge și în corpul unui generic, unde `#if` nu
+    poate vedea tipul `T`.
+  - `issame( A, B )`: sunt același tip?
+  - Atribute declarate în program, pe un ENUM și pe valorile lui: `type Text attribute` ... `end type`, apoi
+    `[Text( "TRACE" )] LOG_TRACE`. Se citesc cu `hasattr( v, Text )` și `attrof( v, Text ).Value`.
+- `__FB_ATTRIBUTES__` este acum 2. Niciun cuvânt nou nu e rezervat.
+- Documentația e în `docs/attributes/reflection.txt`.
+
+Reparat
+- `-pp`, în corpul genericelor și al lambda-urilor: ghilimelele literalelor ieșeau dublate, iar comentariile fără
+  apostrof, deci fișierul rezultat afișa alt text sau nu se compila.
+
+Teste: `src/tests/structs/reflection.bas`, `src/tests/errors/reflection-errors.bas`.
+
 ## 1.20.14 — 2026-12-25
 
 Adăugat

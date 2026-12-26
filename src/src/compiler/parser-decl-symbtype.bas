@@ -885,6 +885,16 @@ function cSymbolType _
 								errReport( FB_ERRMSG_ILLEGALMEMBERACCESS )
 							end if
 							symbCheckDeprecated( sym )
+							if( symbGetFullType( sym ) = FB_DATATYPE_VOID ) then
+								if( symbFindAttribType( sym ) ) then
+									errReport( FB_ERRMSG_ATTRIBUTEISNOTATYPE )
+									lexSkipToken( LEXCHECK_POST_SUFFIX )
+									'' error recovery: fake a type
+									dtype = FB_DATATYPE_INTEGER
+									lgt = typeGetSize( FB_DATATYPE_INTEGER )
+									exit do, do
+								end if
+							end if
 							lexSkipToken( LEXCHECK_POST_SUFFIX )
 							dtype = symbGetFullType( sym )
 							subtype = symbGetSubtype( sym )

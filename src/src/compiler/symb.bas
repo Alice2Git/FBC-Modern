@@ -253,9 +253,16 @@ end sub
 '' corpul e altă procedură și își poate declara propriul tip cu același nume.
 private function hSkipSiteTypes( byval sym as FBSYMBOL ptr ) as FBSYMBOL ptr
 	while( sym <> NULL )
-		if( sym->class <> FB_SYMBCLASS_TYPEDEF ) then
+		select case( sym->class )
+		case FB_SYMBCLASS_TYPEDEF
+		case FB_SYMBCLASS_CONST
+			'' variabila unui STATIC FOR EACH, din afara lambda-ului
+			if( sym->scope <> FB_MAINSCOPE ) then
+				exit while
+			end if
+		case else
 			exit while
-		end if
+		end select
 		if( (sym->stats and FB_SYMBSTATS_SITETYPE) = 0 ) then
 			exit while
 		end if

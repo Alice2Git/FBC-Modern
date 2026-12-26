@@ -367,6 +367,10 @@ enum FB_ERRMSG
 	FB_ERRMSG_GENERICMETHOD
 	FB_ERRMSG_UNKNOWNATTRIBUTE
 	FB_ERRMSG_ATTRIBUTENOTALLOWED
+	FB_ERRMSG_ATTRIBUTENOTSET
+	FB_ERRMSG_ATTRIBUTEISNOTATYPE
+	FB_ERRMSG_EXPECTEDENUMOF
+	FB_ERRMSG_EXPECTEDENUMTYPE
 
 	FB_ERRMSGS
 end enum
@@ -466,7 +470,8 @@ declare sub errPushInstLocation _
 	( _
 		byval desc as zstring ptr, _
 		byval fname as zstring ptr, _
-		byval linenum as integer _
+		byval linenum as integer, _
+		byval what as const zstring ptr = NULL _
 	)
 
 declare sub errPopInstLocation( )

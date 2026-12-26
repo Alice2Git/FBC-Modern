@@ -1,0 +1,97 @@
+=== attribute: fields that cannot be constants, no text, duplicates, no type ===
+	error 24: Invalid data types, p
+	error 24: Invalid data types, q
+	error 11: Expected constant, R
+	error 11: Expected constant string, U
+	error 4: Duplicated definition, r
+	error 14: Expected identifier
+	error 17: Syntax error, found '('
+=== attribute: already declared ===
+	error 4: Duplicated definition, Num
+=== attribute: not a data type ===
+	error 362: An attribute is not a data type, it can only be written between '[' and ']', found 'Text'
+	error 362: An attribute is not a data type, it can only be written between '[' and ']', found 'Text'
+=== attribute: arguments ===
+	error 1: Argument count mismatch, TEXT.VALUE
+	error 11: Expected constant string, VALUE
+	error 1: Argument count mismatch, TEXT
+	error 18: Element not defined, found 'Nope'
+	error 4: Duplicated definition, VALUE
+	error 1: Argument count mismatch, NUM.A
+	error 17: Syntax error
+	error 4: Duplicated definition, NUM
+	error 359: Unknown attribute, Nope
+	error 11: Expected constant, A
+	error 359: Unknown attribute, E1
+=== attribute: only on enums ===
+	error 360: Attribute not allowed on what follows it, TEXT
+	error 360: Attribute not allowed on what follows it, TEXT
+=== static if: not a constant, a string, on one line, without THEN ===
+	error 11: Expected constant, found 'then'
+	error 11: Expected constant, found 'then'
+	error 3: Expected End-of-Line, found 'print'
+	error 31: Expected 'THEN'
+=== static if: two ELSE, ELSEIF after ELSE ===
+	error 32: Expected 'END IF', found 'else'
+	error 32: Expected 'END IF', found 'elseif'
+=== static for: header ===
+	error 363: Expected ENUMOF( <enum> ), found 'E'
+	error 17: Syntax error, found 'i'
+	error 364: Expected an ENUM, long
+	error 3: Expected End-of-Line, found 'print'
+=== static for: an error in the body is reported once ===
+	error 42: Variable not declared, nope1
+  in static for each, value 'aa' of 'E'
+  required from reflection-errors.bas(N)
+=== static for: the variable ===
+	error 120: Expected period ('.')
+  in static for each, value 'aa' of 'E'
+  required from reflection-errors.bas(N)
+	error 18: Element not defined, found 'Nope'
+  in static for each, value 'aa' of 'E'
+  required from reflection-errors.bas(N)
+	error 346: NEXT cannot name the FOR EACH variable, it is scoped to the loop body, found 'v'
+	error 42: Variable not declared, v
+=== static for: EXIT FOR, CONTINUE FOR ===
+	error 239: Illegal outside a FOR compound statement, found 'for'
+  in static for each, value 'aa' of 'E'
+  required from reflection-errors.bas(N)
+	error 239: Illegal outside a FOR compound statement, found 'for'
+  in static for each, value 'aa' of 'E'
+  required from reflection-errors.bas(N)
+=== static for: open IF, stray END IF ===
+	error 32: Expected 'END IF'
+  in static for each, value 'aa' of 'E'
+  required from reflection-errors.bas(N)
+	error 13: Expected 'NEXT', found 'end'
+  in static for each, value 'aa' of 'E'
+  required from reflection-errors.bas(N)
+=== attrof: missing attribute, unknown field, compiler attribute ===
+	error 361: Attribute not set here, check with HASATTR( ) first, TEXT
+  in static for each, value 'aa' of 'E'
+  required from reflection-errors.bas(N)
+	error 361: Attribute not set here, check with HASATTR( ) first, TEXT
+	error 18: Element not defined, found 'Nope'
+	error 18: Element not defined, found 'x'
+=== hasattr: unknown attribute, unknown type ===
+	error 359: Unknown attribute, Nope
+	error 14: Expected identifier
+=== issame: one type ===
+	error 16: Expected ',', found ')'
+=== in a generic ===
+	error 18: Element not defined, found 'Nope'
+  in static for each, value 'aa' of 'E'
+  required from reflection-errors.bas(N)
+  in instantiation of 'Name_( of E )'
+  required from reflection-errors.bas(N)
+	error 364: Expected an ENUM, double
+  in instantiation of 'Name_( of double )'
+  required from reflection-errors.bas(N)
+=== attribute: not inside a procedure ===
+	error 96: Illegal inside a compound statement or scoped block, Local_
+=== static for: no NEXT ===
+	error 13: Expected 'NEXT'
+=== static if: no END IF ===
+	error 32: Expected 'END IF', found 'end'
+=== end ===
+	error 42: Variable not declared, nope_end

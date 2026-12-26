@@ -1,0 +1,149 @@
+REFLECTION -- asking the compiler about an ENUM or a type, at compile time
+==========================================================================
+
+    type Text attribute
+        Value as string
+    end type
+
+    enum LogLevel
+        [Text( "TRACE" )] LOG_TRACE
+        [Text( "DEBUG" )] LOG_DEBUG
+        LOG_OFF
+    end enum
+
+    function EnumText( of E )( byval x as E ) as string
+        static for each v in enumof( E )
+            static if hasattr( v, Text ) then
+                if x = v.Value then return attrof( v, Text ).Value
+            else
+                if x = v.Value then return v.Name
+            end if
+        next
+        return str( cint( x ) )
+    end function
+
+    print EnumText( LOG_DEBUG )     ' DEBUG
+    print EnumText( LOG_OFF )       ' LOG_OFF
+
+Everything here happens while compiling. The program gets the code that would
+have been written by hand -- above, three IFs -- and no table of names, no type
+information and no run time support.
+
+-lang fb only. None of the words is reserved: 'enumof', 'hasattr', 'attrof',
+'issame', 'attribute' and 'each' stay usable as names, and a symbol of the
+program called 'hasattr', 'attrof' or 'issame' wins over the one described here.
+
+
+static if
+---------
+
+    static if condition then
+        ...
+    elseif condition then
+        ...
+    else
+        ...
+    end if
+
+The condition must be a constant expression. Only the chosen branch is compiled;
+the others are skipped without being parsed, so they may use fields, types or
+names that do not exist. They still have to be made of whole IF ... END IF
+blocks, which is how the end is found.
+
+After the first branch that is taken, the conditions below it are not evaluated.
+
+  - It is not a scope: a DIM, a CONST or, at module level, a procedure or a type
+    declared in the chosen branch exists after END IF.
+  - THEN must be the last thing on its line.
+  - It is a statement: it cannot stand inside a TYPE or an ENUM, nor directly
+    between SELECT CASE and its CASEs.
+  - Unlike #if, it works in the body of a generic, where it runs once per
+    instance with the real T. '#if' there runs once, when the generic is
+    declared, and T is not known yet.
+
+
+static for each v in enumof( E )
+--------------------------------
+
+The body is compiled once for each constant of the ENUM E, in the order they are
+declared, constants with equal values included.
+
+    v.Name      the name as written in the source, a string constant
+    v.Value     the value, a constant of type E
+
+Both can be used wherever a constant can: in CONST, in an array bound, in CASE,
+in static if. 'v' by itself means nothing else and is error 120.
+
+  - Each repetition is a scope of its own; destructors run at its end.
+  - 'v' follows the rules of a CONST declared in that scope. A lambda inside the
+    body can use it.
+  - EXIT FOR and CONTINUE FOR directly in it are error 239. RETURN and GOTO work.
+  - NEXT does not repeat the variable (error 346), as with FOR EACH.
+  - An error in the body is reported for the first constant it happens with, and
+    the message says which one:
+
+        a.bas(9) error 42: Variable not declared, z
+          in static for each, value 'LOG_TRACE' of 'LOGLEVEL'
+          required from a.bas(8)
+
+  - A macro is expanded before the body is repeated, and a '#' directive in the
+    body runs once, not once per constant.
+  - The body holds whole statements. It cannot produce the CASEs of a SELECT CASE
+    that stands around it.
+
+
+issame( A, B )
+--------------
+
+True if A and B are the same type. CONST counts, and so does the length of a
+fixed-length string. An alias is the type it stands for; function pointers are
+compared by their signature.
+
+
+ATTRIBUTES OF YOUR OWN
+----------------------
+
+    type Column attribute
+        Name as string
+        Length as long = 50
+        as boolean Key = false
+    end type
+
+    [Column( "id", Key = true )] ...
+
+An attribute is declared like a TYPE and is looked up like one: in a NAMESPACE it
+is '[OrmKit.Column( ... )]', or just '[Column( ... )]' after USING. It is not a data
+type (error 362), and it cannot be declared inside a procedure.
+
+  - The fields are the arguments. Their types can be the integers, SINGLE, DOUBLE,
+    BOOLEAN, an ENUM, STRING and USTRING, not arrays.
+  - Arguments are constants. Those given by position come first, then those given
+    by name. One that is left out takes the value from the declaration; if that
+    has none, it is error 1.
+  - For now they can stand on an ENUM and on its constants. Anywhere else is
+    error 360.
+
+hasattr( s, A )
+    True if s has the attribute A. s is the variable of a STATIC FOR EACH, or a
+    type. A may also be 'deprecated' or 'must_use'.
+
+attrof( s, A ).Field
+    The argument, a constant. A string is the literal itself. If s does not have
+    the attribute it is error 361, so ask hasattr( ) first, in a static if.
+
+
+CHECKING FOR IT
+---------------
+
+    #if not defined( __FB_ATTRIBUTES__ )
+        #error "FBC-Modern 1.20.15 or later is needed"
+    #elseif __FB_ATTRIBUTES__ < 2
+        #error "FBC-Modern 1.20.15 or later is needed"
+    #endif
+
+
+NOT THERE YET
+-------------
+
+The fields of a TYPE ('fieldsof'), attributes on them, and STATIC FOR inside a
+TYPE are later stages. See design.md.

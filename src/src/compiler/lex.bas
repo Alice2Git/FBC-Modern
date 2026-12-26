@@ -1757,6 +1757,7 @@ sub lexNextToken _
 
 	t->after_space = lex.ctx->after_space
 	lex.ctx->after_space = FALSE
+	t->hasquotes = ((flags and LEXCHECK_NOQUOTES) <> 0)
 
 re_read:
 	t->text[0] = 0                                  '' t.text = ""
@@ -2403,7 +2404,13 @@ sub lexPPOnlyEmitToken( )
 
 	select case( lexGetToken( ) )
 	case FB_TK_STRLIT, FB_TK_STRLIT_ESC, FB_TK_STRLIT_NOESC
-		pponly_ln += lexGetStrLitText( lexGetToken( ) )
+		'' a captured body (generic, lambda, STATIC FOR EACH): the text already
+		'' is the literal as written, quotes and all
+		if( lex.ctx->head->hasquotes ) then
+			pponly_ln += *lexGetText( )
+		else
+			pponly_ln += lexGetStrLitText( lexGetToken( ) )
+		end if
 	case else
 		pponly_ln += *lexGetText( )
 	end select

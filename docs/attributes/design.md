@@ -196,8 +196,8 @@ end sub
 ```
 
 La fel `#if sizeof( T ) = 4`. De aceea `static for` și `static if` sunt instrucțiuni ale parserului: captura
-genericului le păstrează ca tokens și se execută la fiecare instanțiere, când `T` e cunoscut. Propun și un
-avertisment pentru `#if` care numește un parametru de tip.
+genericului le păstrează ca tokens și se execută la fiecare instanțiere, când `T` e cunoscut. Un avertisment
+pentru `#if` care numește un parametru de tip ar fi util, dar nu e făcut și nu e în nicio etapă.
 
 ### Macrouri
 
@@ -216,8 +216,8 @@ Corpul unui `static for` nu poate conține directive `#` care depind de `f`.
   apoi genericul, apoi overload-urile cu conversie. Un literal ca `3` e `INTEGER`, deci un set de overload-uri pentru
   întregi (`IniGet_`, `JsonValue`) are nevoie și de varianta `INTEGER`. Două generice nu pot avea același nume.
 - Atributele de pe antetul unui generic se aplică fiecărei instanțe, dar nu pot folosi `T`; cele din corp pot.
-- Adâncimea: fiecare replay ocupă un context de lexer, iar stiva are 16 (`FB_MAXINCRECLEVEL`), comuni cu
-  `#include`. Un `static for` ia un nivel cât durează, nu unul pe iterație.
+- Adâncimea: fiecare replay ocupă un context de lexer. Un `static for` ia un nivel cât durează, nu unul pe
+  iterație. (Stiva era limitată la 16 când s-a scris propunerea; azi crește după nevoie.)
 
 ### Backend-uri
 
@@ -303,7 +303,7 @@ function EnumText( of E )( byval x as E ) as string
 		static if hasattr( v, Text ) then
 			if x = v.Value then return attrof( v, Text ).Value
 		else
-			if x = v.Name then return v.Name
+			if x = v.Value then return v.Name
 		end if
 	next
 	return str( cint( x ) )
@@ -418,6 +418,49 @@ Măsurat pe copii ale depozitelor, 2026-12-25:
 - Containerele au fost clasate după numele metodei; restul locurilor din producție au fost citite. 164 de surse nu se
   compilează singure în montajul de probă; ferestrele au fost compilate cu opțiunile din `.vfp`. Rămâne neacoperit
   `NPSEbmxViewer/ViewerLicense.bas`.
+
+### Etapa 2, așa cum a fost făcută
+
+Documentația pentru utilizator e în `reflection.txt`. Codul e în `parser-static.bas`, `parser-attrib.bas` și
+`symb-attrib.bas`. Diferențe față de text:
+
+- **`v` e un simbol, nu o substituție de tokens** (ideea de la începutul secțiunii): un CONST local fiecărei iterații,
+  legat de constanta din ENUM. Regulile de vizibilitate sunt astfel cele ale limbajului, iar un lambda din corp îl vede.
+- **`static if` nu reia nimic**: ramurile nealese se sar, cea aleasă se parsează pe loc. Nu are scope propriu, ca `#if`,
+  și merge și la nivel de modul, cu proceduri și tipuri în ramuri. Are și `elseif`.
+- **Atributele de user** se declară ca un TYPE și se caută ca orice tip, deci și `[OrmKit.Table( ... )]`. Se pun doar pe
+  ENUM și pe valorile lui. Câmpurile cu valoare implicită pot lipsi; argumentele merg pe poziție sau cu nume.
+- **`attrof` pe un câmp STRING** dă chiar literalul. Literalele nefolosite nu ajung în program.
+- **`static for` nu poate produce CASE-uri** pentru un `select case` din jurul lui: corpul ține instrucțiuni întregi.
+  Căutarea unei valori e deci un șir de IF-uri, nu un tabel de salt (`select case as const`).
+- **`-pp`** dubla ghilimelele din corpul genericelor și al lambda-urilor și scria comentariile de acolo fără apostrof.
+  S-ar fi văzut și în `static for`, deci sunt reparate.
+
+Măsurat pe copii ale depozitelor, 2026-12-26:
+
+- **Nimic nu se schimbă în codul de azi.** 1079 de surse `.bas`, compilate cu 1.20.14 și 1.20.15 (gas64), dau aceleași
+  mesaje; la cele 692 care se compilează singure asm-ul e identic, în afară de numărul versiunii.
+- **Acceptarea:** `LogLevelName` și `NPSErrorName`, rescrise cu `static for each`, dau aceeași ieșire pentru fiecare
+  valoare din ENUM și pentru numerele din afara lui. Testele LogKit trec cu sursa rescrisă.
+- **Câștigul în rânduri e mic.** Din 43 de funcții enum → text (căutate mai strict decât cele 45 din §2: cel puțin trei
+  rânduri care sunt doar `case X : return "..."`), 29 s-au putut rescrie, toate cu ieșire identică:
+
+  | | Funcții | Rânduri șterse |
+  |---|---|---|
+  | textul se deduce din nume | 6 | 83 |
+  | textul trece într-un atribut, în ENUM | 23 | 193, minus 119 adăugate: atributul declarat în 17 fișiere, câte 7 rânduri |
+  | cazurile nu sunt valori ale unui ENUM, sau sunt amestecate | 14 | 0 |
+
+  Net: 157 de rânduri. 166 vin din `NPSFb` și `NPSFb6H2` (aceleași două liste lungi, `NPSErrorName` și
+  `NPSStructName`, în fiecare); în celelalte 14 depozite la un loc se pierd 9.
+- **Când merită:** lista e lungă sau textul e chiar numele. La 4–8 texte diferite de nume, `select case` rămâne mai
+  simplu. Un atribut comun, declarat într-o singură bibliotecă, ar scoate cele 7 rânduri repetate în fiecare depozit.
+- **Exe, compilare, viteză:** la fel. Trei exemple au exact aceeași mărime, pe gas64 și gcc. Timpul de compilare e egal în
+  limita zgomotului pe 3 din 4 fișiere; `nps_fields.bas` (57 de atribute) ia cu 5–8% mai mult. `NPSErrorName` ia 67–87 ns pe
+  apel în ambele forme.
+- **Nicio greșeală găsită:** valorile pe care funcțiile de azi nu le tratează par lăsate intenționat, judecând după nume (`none`,
+  `count`, `undefined`).
+  Câștigul rămas e că o valoare nouă nu mai poate fi uitată.
 
 ### Teste și condiția de trecere mai departe
 

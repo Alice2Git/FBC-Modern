@@ -307,6 +307,7 @@ private function hCloserText( byval stk as FB_CMPSTMTSTK ptr ) as string
 	case FB_TK_DO        : function = "loop"
 	case FB_TK_WHILE     : function = "wend"
 	case FB_TK_FOR       : function = "next"
+	case FB_TK_STATIC    : function = iif( stk->stat.isfor, "", "end if" )
 	case FB_TK_FUNCTION
 		select case as const stk->proc.tkn
 		case FB_TK_SUB         : function = "end sub"

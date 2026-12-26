@@ -174,6 +174,24 @@ private sub hAddSiteTypedef _
 
 end sub
 
+'' La fel, variabila unui STATIC FOR EACH: e o constantă, deci corpul unui lambda
+'' o poate folosi și după ce iterația s-a terminat.
+private sub hAddSiteReflectVar( byref list as FB_SITETYPES ptr, byval src as FBSYMBOL ptr )
+	dim as FBSYMBOL ptr glob = @symbGetGlobalNamespc( )
+	dim as FBSYMBOL ptr v = symbNewSymbol( FB_SYMBOPT_NONE, NULL, _
+	                                       @symbGetGlobalTb( ), _
+	                                       @symbGetCompHashTb( glob ), _
+	                                       FB_SYMBCLASS_CONST, symbGetName( src ), NULL, _
+	                                       symbGetFullType( src ), symbGetSubtype( src ), _
+	                                       FB_SYMBATTRIB_NONE, FB_PROCATTRIB_NONE )
+	v->scope = FB_MAINSCOPE
+	v->hash.index = hashHash( v->id.name )
+	v->stats or= FB_SYMBSTATS_REFLECTVAR
+	v->val = src->val
+
+	hAddSiteType( list, v )
+end sub
+
 '' Tipurile dintr-o tabelă locală și, înaintea lor, din cele care o conțin.
 private sub hAddSiteTypesFromTb _
 	( _
@@ -213,6 +231,11 @@ private sub hAddSiteTypesFromTb _
 				hAddSiteTypedef( list, symbGetName( s ), symbGetFullType( s ), symbGetSubtype( s ), s )
 			end if
 
+		case FB_SYMBCLASS_CONST
+			if( symbIsReflectVar( s ) andalso (s->hash.item <> NULL) ) then
+				hAddSiteReflectVar( list, s )
+			end if
+
 		case FB_SYMBCLASS_NSIMPORT
 			'' constantele unui ENUM care nu e EXPLICIT
 			dim as FBSYMBOL ptr ns = symbGetImportNamespc( s )
@@ -240,6 +263,8 @@ function symbNewSiteTypes( ) as FB_SITETYPES ptr
 		while( n <> NULL )
 			if( symbIsEnum( n->sym ) ) then
 				hAddSiteType( list, n->sym )
+			elseif( symbIsReflectVar( n->sym ) ) then
+				hAddSiteReflectVar( list, n->sym )
 			else
 				hAddSiteTypedef( list, symbGetName( n->sym ), _
 				                 symbGetFullType( n->sym ), symbGetSubtype( n->sym ), n->sym )

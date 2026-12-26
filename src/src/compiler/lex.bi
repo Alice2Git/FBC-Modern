@@ -70,6 +70,7 @@ type FBTOKEN
 	suffixchar      as integer
 
 	after_space     as integer
+	hasquotes       as integer                  '' literal string read with LEXCHECK_NOQUOTES
 
 	'' The source line the token started on -- maintained only while replaying
 	'' a generic or lambda body, where lexLineNum( ) reports it (see there).

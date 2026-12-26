@@ -577,6 +577,9 @@ function cCompStmtCheck( ) as integer
 	case FB_TK_FOR
 		errmsg = FB_ERRMSG_EXPECTEDNEXT
 
+	case FB_TK_STATIC
+		errmsg = iif( stk->stat.isfor, FB_ERRMSG_EXPECTEDNEXT, FB_ERRMSG_EXPECTEDENDIF )
+
 	end select
 
 	errReport( errmsg )

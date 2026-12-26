@@ -74,6 +74,13 @@ type FB_CMPSTMT_IF
 	elsecnt         as integer
 end type
 
+'' STATIC IF, STATIC FOR EACH (parser-static.bas)
+type FB_CMPSTMT_STATIC
+	isfor           as integer
+	taken           as integer                  '' IF: o ramură a fost deja aleasă
+	elsecnt         as integer
+end type
+
 type FB_CMPSTMT_PROC
 	tkn             as FB_TOKEN
 	is_nested       as integer
@@ -135,6 +142,7 @@ type FB_CMPSTMTSTK
 		nspc    as FB_CMPSTMT_NAMESPACE
 		ext     as FB_CMPSTMT_EXTERN
 		scp     as FB_CMPSTMT_SCOPE
+		stat    as FB_CMPSTMT_STATIC
 	end union
 end type
 
@@ -325,6 +333,19 @@ declare sub cEnumDecl( byval attrib as FB_SYMBATTRIB, byval attribs as FB_ATTRIB
 '' atribute '[...]' (parser-attrib.bas)
 declare function cIsAttribList( ) as integer
 declare function cAttribList( ) as FB_ATTRIB ptr
+declare function cAttribName( byref id as integer, byref atype as FB_ATTRIBTYPE ptr ) as integer
+declare sub cAttribTypeDecl _
+	( _
+		byval attrib as FB_SYMBATTRIB, _
+		byval id as zstring ptr, _
+		byval attribs as FB_ATTRIB ptr _
+	)
+
+'' STATIC IF, STATIC FOR EACH, HASATTR, ATTROF, ISSAME (parser-static.bas)
+declare function cStaticStmt( ) as integer
+declare function cStaticIfNext( ) as integer
+declare function cReflectVar( byval sym as FBSYMBOL ptr ) as ASTNODE ptr
+declare function cReflectFunction( ) as ASTNODE ptr
 declare sub cDisallowAttribs( byval attribs as FB_ATTRIB ptr )
 declare sub cApplyAttribs _
 	( _
@@ -1330,6 +1351,15 @@ declare function genFlattenTokens _
 		byref firstline as integer _
 	) as string
 declare function genLineMark( byval linenum as integer ) as string
+declare sub genAddToken _
+	( _
+		byref head as FB_GENTOK ptr, _
+		byref tail as FB_GENTOK ptr, _
+		byval text as const zstring ptr, _
+		byval linenum as integer _
+	)
+declare sub genFreeTokens( byval head as FB_GENTOK ptr )
+declare sub genSkipComment( )
 
 '' One out-of-line member body belonging to a generic, e.g.
 ''     sub Stack( of T ).Push( byval x as T ) ... end sub

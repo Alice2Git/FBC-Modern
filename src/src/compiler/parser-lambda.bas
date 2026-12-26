@@ -332,13 +332,7 @@ private function hCaptureLambdaBody( byval lam as FB_LAMBDA ptr ) as integer
 		'' body's first line after a ':' when it starts on the header's line,
 		'' where a comment would swallow the rest
 		case FB_TK_COMMENT, FB_TK_REM
-			do
-				lexSkipToken( LAMTOK_FLAGS )
-				select case lexGetToken( LAMTOK_FLAGS )
-				case FB_TK_EOL, FB_TK_EOF
-					exit do
-				end select
-			loop
+			genSkipComment( )
 			continue do
 
 		'' 'exit sub' / 'exit function' name the kind without opening one, so

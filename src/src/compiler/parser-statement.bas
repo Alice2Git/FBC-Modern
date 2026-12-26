@@ -29,6 +29,10 @@ sub cStatement()
 		'' hIsDeferStmt() claims the token only when the next one begins a
 		'' statement, so a variable, field or procedure named 'defer' still
 		'' parses as it always did.
+		''
+		'' STATIC IF și STATIC FOR EACH înaintea declarațiilor, care iau orice
+		'' STATIC drept începutul uneia.
+		if( cStaticStmt( ) = FALSE ) then
 		if( cDeferStmt( ) = FALSE ) then
 		if( cDeclaration( ) = FALSE ) then
 			if( cCompoundStmt( ) = FALSE ) then
@@ -40,6 +44,7 @@ sub cStatement()
 					end if
 				end if
 			end if
+		end if
 		end if
 		end if
 

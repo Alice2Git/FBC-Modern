@@ -107,6 +107,43 @@ private function hAddTokTo _
 	function = n
 end function
 
+'' Sare peste un comentariu dintr-un text capturat, până la sfârșitul rândului. Ca
+'' în cComment( ), nici preprocesorul, nici -pp nu trebuie să-i vadă cuvintele.
+sub genSkipComment( )
+	lex.ctx->reclevel += 1
+	'' nu cu lexSkipLine( ): EOL ar rămâne cu textul ultimului cuvânt, iar
+	'' captura l-ar lua drept cod
+	do
+		lexSkipToken( GENTOK_FLAGS )
+		select case lexGetToken( GENTOK_FLAGS )
+		case FB_TK_EOL, FB_TK_EOF
+			exit do
+		end select
+	loop
+	lex.ctx->reclevel -= 1
+end sub
+
+'' Același lanț, pentru corpul unui STATIC FOR EACH (parser-static.bas), care
+'' trăiește doar cât se execută instrucțiunea.
+sub genAddToken _
+	( _
+		byref head as FB_GENTOK ptr, _
+		byref tail as FB_GENTOK ptr, _
+		byval text as const zstring ptr, _
+		byval linenum as integer _
+	)
+	hAddTokTo( head, tail, text, linenum )
+end sub
+
+sub genFreeTokens( byval head as FB_GENTOK ptr )
+	while( head )
+		dim as FB_GENTOK ptr n = head
+		head = n->next
+		ZstrFree( n->text )
+		listDelNode( @genctx.toklist, n )
+	wend
+end sub
+
 private function hAddTok _
 	( _
 		byval gen as FBS_GENERIC ptr, _
@@ -194,13 +231,7 @@ function genCaptureTypeBody _
 
 		'' comments are not part of the body; skip to end of line
 		case FB_TK_COMMENT, FB_TK_REM
-			do
-				lexSkipToken( GENTOK_FLAGS )
-				select case lexGetToken( GENTOK_FLAGS )
-				case FB_TK_EOL, FB_TK_EOF
-					exit do
-				end select
-			loop
+			genSkipComment( )
 			continue do
 
 		case FB_TK_END
@@ -717,13 +748,7 @@ private function hCaptureProcBody _
 		'' comments are not part of the body -- and an 'end sub' inside one
 		'' must not terminate it
 		case FB_TK_COMMENT, FB_TK_REM
-			do
-				lexSkipToken( GENTOK_FLAGS )
-				select case lexGetToken( GENTOK_FLAGS )
-				case FB_TK_EOL, FB_TK_EOF
-					exit do
-				end select
-			loop
+			genSkipComment( )
 			continue do
 
 		case FB_TK_END
@@ -852,13 +877,7 @@ private sub hCaptureProcHeader( byval d as FB_GENPROC ptr )
 
 			'' inside the list: not part of the header, and an 'end sub' in
 			'' one must not be mistaken for anything -- drop it
-			do
-				lexSkipToken( GENTOK_FLAGS )
-				select case lexGetToken( GENTOK_FLAGS )
-				case FB_TK_EOL, FB_TK_EOF
-					exit do
-				end select
-			loop
+			genSkipComment( )
 			continue do
 
 		case CHAR_LPRNT, CHAR_LBRACKET

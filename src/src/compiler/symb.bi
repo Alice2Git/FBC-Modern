@@ -168,6 +168,7 @@ enum FB_SYMBSTATS
 	FB_SYMBSTATS_PROCEMITTED  = FB_SYMBSTATS_UNIONFIELD  '' procs only
 	FB_SYMBSTATS_EXCLPARENT   = FB_SYMBSTATS_DONTINIT    '' procs only
 	FB_SYMBSTATS_SITETYPE     = FB_SYMBSTATS_DONTINIT    '' TYPEDEFs only: numele unui tip local văzut de un lambda (FB_SITETYPES)
+	FB_SYMBSTATS_REFLECTVAR   = FB_SYMBSTATS_DONTINIT    '' CONSTs only: variabila unui STATIC FOR EACH; val.value.s e constanta din ENUM
 
 	FB_SYMBSTATS_ARGV = FB_SYMBSTATS_CANBECLONED  '' params/paramvars only: is it main()'s argv? (helping the C backend to emit a clang-compatible main() signature)
 end enum
@@ -207,34 +208,6 @@ enum FB_SYMBATTRIB
 	FB_SYMBATTRIB_DEFER            = &h10000000  '' VARs: not a variable at all -- a registered DEFER statement
 	FB_SYMBATTRIB_CLOSURE          = &h20000000  '' STRUCTs: a synthesised capturing-lambda closure
 end enum
-
-'' atribute scrise în sursă, '[Nume( argumente )]' (parser-attrib.bas)
-'' La o schimbare: parser-attrib.bas:attribdefs()
-enum FB_ATTRIBID
-	FB_ATTRIBID_MUSTUSE
-	FB_ATTRIBID_DEPRECATED
-
-	FB_ATTRIBIDS
-end enum
-
-'' pe ce poate sta un atribut
-enum FB_ATTRIBTARGET
-	FB_ATTRIBTARGET_TYPE           = &h0001      '' TYPE, UNION
-	FB_ATTRIBTARGET_TYPEDEF        = &h0002      '' TYPE x AS y
-	FB_ATTRIBTARGET_ENUM           = &h0004
-	FB_ATTRIBTARGET_ENUMCONST      = &h0008
-	FB_ATTRIBTARGET_FIELD          = &h0010
-	FB_ATTRIBTARGET_FUNCTION       = &h0020
-	FB_ATTRIBTARGET_SUB            = &h0040
-	FB_ATTRIBTARGET_ALL            = &h007F
-end enum
-
-type FB_ATTRIB
-	id              as FB_ATTRIBID
-	text            as zstring ptr              '' mesajul de la [deprecated( "..." )] sau NULL
-	linenum         as integer                  '' unde a fost scris, pentru erori
-	next            as FB_ATTRIB ptr            '' următorul din aceeași listă
-end type
 
 '' proc symbol attributes mask
 enum FB_PROCATTRIB
@@ -436,6 +409,58 @@ union FBVALUE
 	i           as longint
 	f           as double
 end union
+
+'' atribute scrise în sursă, '[Nume( argumente )]' (parser-attrib.bas)
+'' La o schimbare: parser-attrib.bas:attribdefs()
+enum FB_ATTRIBID
+	FB_ATTRIBID_MUSTUSE
+	FB_ATTRIBID_DEPRECATED
+
+	FB_ATTRIBIDS
+
+	FB_ATTRIBID_USER = FB_ATTRIBIDS             '' declarat în program, vezi FB_ATTRIB.atype
+end enum
+
+'' pe ce poate sta un atribut
+enum FB_ATTRIBTARGET
+	FB_ATTRIBTARGET_TYPE           = &h0001      '' TYPE, UNION
+	FB_ATTRIBTARGET_TYPEDEF        = &h0002      '' TYPE x AS y
+	FB_ATTRIBTARGET_ENUM           = &h0004
+	FB_ATTRIBTARGET_ENUMCONST      = &h0008
+	FB_ATTRIBTARGET_FIELD          = &h0010
+	FB_ATTRIBTARGET_FUNCTION       = &h0020
+	FB_ATTRIBTARGET_SUB            = &h0040
+	FB_ATTRIBTARGET_ALL            = &h007F
+end enum
+
+'' un câmp al unui atribut de user, adică un argument al lui
+type FB_ATTRIBFIELD
+	name            as zstring ptr
+	dtype           as integer
+	subtype         as FBSYMBOL_ ptr
+	hasdefault      as integer
+	defvalue        as FBVALUE
+	next            as FB_ATTRIBFIELD ptr
+end type
+
+'' 'type Nume attribute ... end type'.  Simbolul e un TYPEDEF, ca numele să se
+'' caute ca al oricărui tip; câmpurile nu sunt simboluri.
+type FB_ATTRIBTYPE
+	sym             as FBSYMBOL_ ptr
+	fieldhead       as FB_ATTRIBFIELD ptr
+	fieldtail       as FB_ATTRIBFIELD ptr
+	fields          as integer
+	next            as FB_ATTRIBTYPE ptr
+end type
+
+type FB_ATTRIB
+	id              as FB_ATTRIBID
+	atype           as FB_ATTRIBTYPE ptr        '' doar FB_ATTRIBID_USER
+	args            as FBVALUE ptr              '' la fel: câte o valoare pentru fiecare câmp
+	text            as zstring ptr              '' mesajul de la [deprecated( "..." )] sau NULL
+	linenum         as integer                  '' unde a fost scris, pentru erori
+	next            as FB_ATTRIB ptr            '' următorul din aceeași listă
+end type
 
 '' keyword
 type FBS_KEYWORD
@@ -1765,13 +1790,30 @@ declare function symbNewAttrib _
 declare function symbFindAttribInList _
 	( _
 		byval attribs as FB_ATTRIB ptr, _
-		byval id as FB_ATTRIBID _
+		byval id as FB_ATTRIBID, _
+		byval atype as FB_ATTRIBTYPE ptr = NULL _
 	) as FB_ATTRIB ptr
 declare function symbFindAttrib _
 	( _
 		byval sym as FBSYMBOL ptr, _
-		byval id as FB_ATTRIBID _
+		byval id as FB_ATTRIBID, _
+		byval atype as FB_ATTRIBTYPE ptr = NULL _
 	) as FB_ATTRIB ptr
+declare function symbNewAttribType( byval sym as FBSYMBOL ptr ) as FB_ATTRIBTYPE ptr
+declare function symbFindAttribType( byval sym as FBSYMBOL ptr ) as FB_ATTRIBTYPE ptr
+declare function symbAddAttribField _
+	( _
+		byval atype as FB_ATTRIBTYPE ptr, _
+		byval id as const zstring ptr, _
+		byval dtype as integer, _
+		byval subtype as FBSYMBOL ptr _
+	) as FB_ATTRIBFIELD ptr
+declare function symbFindAttribField _
+	( _
+		byval atype as FB_ATTRIBTYPE ptr, _
+		byval id as const zstring ptr, _
+		byref index as integer _
+	) as FB_ATTRIBFIELD ptr
 declare sub symbAddAttrib( byval sym as FBSYMBOL ptr, byval attrib as FB_ATTRIB ptr )
 declare sub symbCopyAttribs( byval dst as FBSYMBOL ptr, byval src as FBSYMBOL ptr )
 declare sub symbDelAttribs( byval sym as FBSYMBOL ptr )
@@ -2696,6 +2738,13 @@ declare function symbGetUstrLength( byval sym as FBSYMBOL ptr ) as longint
 
 #define symbSetUDTHasFilledField( s ) (s)->udt.options or= FB_UDTOPT_HASFILLEDFIELD
 #define symbGetUDTHasFilledField( s ) (((s)->udt.options and FB_UDTOPT_HASFILLEDFIELD) <> 0)
+
+'' Variabila unui STATIC FOR EACH (parser-static.bas)?
+#define symbIsReflectVar( s ) (((s)->class = FB_SYMBCLASS_CONST) andalso (((s)->stats and FB_SYMBSTATS_REFLECTVAR) <> 0))
+
+'' Numele unei constante de ENUM, cum e scris în sursă.  id.name e cu majuscule,
+'' iar id.alias există doar dacă în sursă sunt și litere mici.
+#define symbGetConstName( s ) iif( (s)->id.alias <> NULL, (s)->id.alias, (s)->id.name )
 
 '' Un simbol e folosit în sursă: avertisment dacă e [deprecated].
 #macro symbCheckDeprecated( s )

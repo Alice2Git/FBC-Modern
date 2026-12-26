@@ -8,6 +8,10 @@
 #include once "ast.bi"
 
 function cConstant( byval sym as FBSYMBOL ptr ) as ASTNODE ptr
+	if( symbIsReflectVar( sym ) ) then
+		return cReflectVar( sym )
+	end if
+
 	'' Check visibility of constant
 	if( symbCheckAccess( sym ) = FALSE ) then
 		errReport( FB_ERRMSG_ILLEGALMEMBERACCESS )

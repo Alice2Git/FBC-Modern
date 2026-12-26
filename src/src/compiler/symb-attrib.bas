@@ -27,6 +27,7 @@ type SYMBATTRIBCTX
 	inited      as integer
 	attriblist  as TLIST                        '' of FB_ATTRIB
 	linklist    as TLIST                        '' of FB_ATTRIBLINK
+	typehead    as FB_ATTRIBTYPE ptr            '' atributele declarate în program
 	hashtb(0 to ATTRIBHASH_NODES-1) as FB_ATTRIBLINK ptr
 end type
 
@@ -42,6 +43,7 @@ private sub hInit( )
 	for i as integer = 0 to ATTRIBHASH_NODES-1
 		attribctx.hashtb(i) = NULL
 	next
+	attribctx.typehead = NULL
 	attribctx.inited = TRUE
 end sub
 
@@ -53,7 +55,20 @@ sub symbAttribEnd( )
 	dim as FB_ATTRIB ptr a = listGetHead( @attribctx.attriblist )
 	while( a )
 		ZstrFree( a->text )
+		deallocate( a->args )
 		a = listGetNext( a )
+	wend
+
+	while( attribctx.typehead )
+		dim as FB_ATTRIBTYPE ptr t = attribctx.typehead
+		attribctx.typehead = t->next
+		while( t->fieldhead )
+			dim as FB_ATTRIBFIELD ptr f = t->fieldhead
+			t->fieldhead = f->next
+			ZstrFree( f->name )
+			deallocate( f )
+		wend
+		deallocate( t )
 	wend
 
 	listEnd( @attribctx.linklist )
@@ -77,6 +92,8 @@ function symbNewAttrib _
 
 	dim as FB_ATTRIB ptr a = listNewNode( @attribctx.attriblist )
 	a->id = id
+	a->atype = NULL
+	a->args = NULL
 	a->text = NULL
 	a->linenum = linenum
 	a->next = NULL
@@ -87,11 +104,12 @@ end function
 function symbFindAttribInList _
 	( _
 		byval attribs as FB_ATTRIB ptr, _
-		byval id as FB_ATTRIBID _
+		byval id as FB_ATTRIBID, _
+		byval atype as FB_ATTRIBTYPE ptr _
 	) as FB_ATTRIB ptr
 
 	while( attribs )
-		if( attribs->id = id ) then
+		if( (attribs->id = id) andalso (attribs->atype = atype) ) then
 			return attribs
 		end if
 		attribs = attribs->next
@@ -103,7 +121,8 @@ end function
 function symbFindAttrib _
 	( _
 		byval sym as FBSYMBOL ptr, _
-		byval id as FB_ATTRIBID _
+		byval id as FB_ATTRIBID, _
+		byval atype as FB_ATTRIBTYPE ptr _
 	) as FB_ATTRIB ptr
 
 	function = NULL
@@ -114,17 +133,100 @@ function symbFindAttrib _
 
 	dim as FB_ATTRIBLINK ptr n = attribctx.hashtb(hBucket( sym ))
 	while( n )
-		if( (n->sym = sym) andalso (n->attrib->id = id) ) then
+		if( (n->sym = sym) andalso (n->attrib->id = id) andalso (n->attrib->atype = atype) ) then
 			return n->attrib
 		end if
 		n = n->next
 	wend
 end function
 
+'' ---- atribute declarate în program ----
+
+function symbNewAttribType( byval sym as FBSYMBOL ptr ) as FB_ATTRIBTYPE ptr
+	hInit( )
+
+	dim as FB_ATTRIBTYPE ptr t = xcallocate( sizeof( FB_ATTRIBTYPE ) )
+	t->sym = sym
+	t->next = attribctx.typehead
+	attribctx.typehead = t
+
+	function = t
+end function
+
+'' NULL dacă 'sym' nu e un atribut. Un program are puține, deci ajunge o listă.
+function symbFindAttribType( byval sym as FBSYMBOL ptr ) as FB_ATTRIBTYPE ptr
+	function = NULL
+
+	if( attribctx.inited = FALSE ) then
+		exit function
+	end if
+
+	dim as FB_ATTRIBTYPE ptr t = attribctx.typehead
+	while( t )
+		if( t->sym = sym ) then
+			return t
+		end if
+		t = t->next
+	wend
+end function
+
+'' NULL dacă atributul are deja un câmp cu numele acesta.
+function symbAddAttribField _
+	( _
+		byval atype as FB_ATTRIBTYPE ptr, _
+		byval id as const zstring ptr, _
+		byval dtype as integer, _
+		byval subtype as FBSYMBOL ptr _
+	) as FB_ATTRIBFIELD ptr
+
+	dim as integer index = any
+	if( symbFindAttribField( atype, id, index ) ) then
+		return NULL
+	end if
+
+	dim as FB_ATTRIBFIELD ptr f = xcallocate( sizeof( FB_ATTRIBFIELD ) )
+	f->name = ZstrAllocate( len( *id ) )
+	*f->name = ucase( *id )
+	f->dtype = dtype
+	f->subtype = subtype
+
+	if( atype->fieldtail ) then
+		atype->fieldtail->next = f
+	else
+		atype->fieldhead = f
+	end if
+	atype->fieldtail = f
+	atype->fields += 1
+
+	function = f
+end function
+
+function symbFindAttribField _
+	( _
+		byval atype as FB_ATTRIBTYPE ptr, _
+		byval id as const zstring ptr, _
+		byref index as integer _
+	) as FB_ATTRIBFIELD ptr
+
+	dim as string ucid = ucase( *id )
+	dim as FB_ATTRIBFIELD ptr f = atype->fieldhead
+
+	index = 0
+	while( f )
+		if( *f->name = ucid ) then
+			return f
+		end if
+		index += 1
+		f = f->next
+	wend
+
+	function = NULL
+end function
+
 '' Leagă atributul de simbol. Dacă îl are deja -- o procedură cu atributul și pe
 '' DECLARE, și pe corp -- rămâne primul.
 sub symbAddAttrib( byval sym as FBSYMBOL ptr, byval attrib as FB_ATTRIB ptr )
-	if( symbFindAttrib( sym, attrib->id ) ) then
+	if( symbFindAttrib( sym, attrib->id, attrib->atype ) ) then
 		exit sub
 	end if
 

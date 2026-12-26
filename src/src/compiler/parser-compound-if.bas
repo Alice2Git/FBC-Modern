@@ -189,6 +189,10 @@ sub cIfStmtNext( )
 	dim as ASTNODE ptr expr = any
 	dim as FB_CMPSTMTSTK ptr stk = any
 
+	if( cStaticIfNext( ) ) then
+		exit sub
+	end if
+
 	stk = cCompStmtGetTOS( FB_TK_IF, FALSE )
 	if( stk = NULL ) then
 		if( lexGetToken( ) = FB_TK_ELSEIF ) then
@@ -284,6 +288,10 @@ end sub
 '' IfStmtEnd  =  END IF | ENDIF .
 sub cIfStmtEnd( )
 	dim as FB_CMPSTMTSTK ptr stk = any
+
+	if( cStaticIfNext( ) ) then
+		exit sub
+	end if
 
 	stk = cCompStmtGetTOS( FB_TK_IF )
 	if( stk = NULL ) then

@@ -1088,6 +1088,14 @@ sub cTypeDecl( byval attrib as FB_SYMBATTRIB, byval attribs as FB_ATTRIB ptr )
 		exit sub
 	end if
 
+	'' ATTRIBUTE?  După text, ca MUST_USE mai jos
+	if( (isunion = FALSE) andalso (env.clopt.lang = FB_LANG_FB) ) then
+		if( hMatchIdOrKw( "ATTRIBUTE", LEXCHECK_POST_SUFFIX ) ) then
+			cAttribTypeDecl( attrib, id, attribs )
+			exit sub
+		end if
+	end if
+
 	'' [ALIAS "id"]
 	dim as zstring * FB_MAXNAMELEN+1 aliasid
 	dim as zstring ptr palias = cAliasAttribute( @aliasid )
