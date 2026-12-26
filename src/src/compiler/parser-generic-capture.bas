@@ -253,9 +253,9 @@ function genCaptureTypeBody _
 					'' and consumed together: consuming only 'end' would leave
 					'' the TYPE|UNION|ENUM to be re-examined on the next pass
 					'' and counted as opening a new block.
-					hAddTok( gen, lexGetText( ), lexLineNum( ) )
+					hAddTok( gen, lexGetReplayText( ), lexLineNum( ) )
 					lexSkipToken( GENTOK_FLAGS )
-					hAddTok( gen, lexGetText( ), lexLineNum( ) )
+					hAddTok( gen, lexGetReplayText( ), lexLineNum( ) )
 					lexSkipToken( GENTOK_FLAGS )
 					continue do
 				end select
@@ -275,7 +275,7 @@ function genCaptureTypeBody _
 		end select
 
 		'' record it
-		hAddTok( gen, lexGetText( ), lexLineNum( ) )
+		hAddTok( gen, lexGetReplayText( ), lexLineNum( ) )
 
 		lexSkipToken( GENTOK_FLAGS )
 	loop
@@ -760,9 +760,9 @@ private function hCaptureProcBody _
 					'' a lambda closing -- record 'end' and the kind keyword
 					'' together, so the keyword is never re-examined as an opening
 					depth -= 1
-					hAddProcTok( body, lexGetText( ), lexLineNum( ) )
+					hAddProcTok( body, lexGetReplayText( ), lexLineNum( ) )
 					lexSkipToken( GENTOK_FLAGS )
-					hAddProcTok( body, lexGetText( ), lexLineNum( ) )
+					hAddProcTok( body, lexGetReplayText( ), lexLineNum( ) )
 					lexSkipToken( GENTOK_FLAGS )
 					prevprevtk = FB_TK_END
 					prevtk = kind
@@ -771,9 +771,9 @@ private function hCaptureProcBody _
 
 			elseif( kind = body->kindtk ) then
 				'' record 'end' and the kind keyword together and stop
-				hAddProcTok( body, lexGetText( ), lexLineNum( ) )
+				hAddProcTok( body, lexGetReplayText( ), lexLineNum( ) )
 				lexSkipToken( GENTOK_FLAGS )
-				hAddProcTok( body, lexGetText( ), lexLineNum( ) )
+				hAddProcTok( body, lexGetReplayText( ), lexLineNum( ) )
 				lexSkipToken( GENTOK_FLAGS )
 				exit do
 			end if
@@ -787,7 +787,7 @@ private function hCaptureProcBody _
 
 		prevprevtk = prevtk
 		prevtk = lexGetToken( GENTOK_FLAGS )
-		hAddProcTok( body, lexGetText( ), lexLineNum( ) )
+		hAddProcTok( body, lexGetReplayText( ), lexLineNum( ) )
 		lexSkipToken( GENTOK_FLAGS )
 	loop
 
@@ -889,7 +889,7 @@ private sub hCaptureProcHeader( byval d as FB_GENPROC ptr )
 			end if
 		end select
 
-		hAddTokTo( d->hdrhead, d->hdrtail, lexGetText( ), lexLineNum( ) )
+		hAddTokTo( d->hdrhead, d->hdrtail, lexGetReplayText( ), lexLineNum( ) )
 		lexSkipToken( GENTOK_FLAGS )
 	loop
 end sub

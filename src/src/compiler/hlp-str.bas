@@ -679,7 +679,7 @@ function hReEscape _
 					src += 1
 				next
 
-				textlen += 2
+				textlen += 1
 
 				continue do
 
@@ -688,6 +688,7 @@ function hReEscape _
 				isunicode = TRUE
 
 				'' "\Unnnnnnnn" exactly 8 digits expected
+				value = 0
 				for i = 1 to 8
 					if( src >= src_end ) then
 						wrnmsg = FB_WARNINGMSG_INVALIDUNICODESEQUENCE
@@ -726,7 +727,8 @@ function hReEscape _
 					dst[7] = hHexChar( value )
 					dst += 8
 
-					textlen += 4
+					'' pereche surogat unde wstring e pe 16 biți
+					textlen += iif( typeGetSize( FB_DATATYPE_WCHAR ) = 2, 2, 1 )
 
 				else
 
@@ -741,7 +743,7 @@ function hReEscape _
 					dst[3] = hHexChar( value )
 					dst += 4
 
-					textlen += 2
+					textlen += 1
 
 				end if
 
@@ -960,7 +962,7 @@ function hReEscapeW _
 					src += 1
 				next
 
-				textlen += 2
+				textlen += 1
 
 				continue do
 
@@ -968,6 +970,7 @@ function hReEscapeW _
 			case CHAR_UUPP
 
 				'' "\Unnnnnnnn" exactly 8 digits expected
+				value = 0
 				for i = 1 to 8
 					if( src >= src_end ) then
 						wrnmsg = FB_WARNINGMSG_INVALIDUNICODESEQUENCE
@@ -1006,7 +1009,8 @@ function hReEscapeW _
 					dst[7] = hHexChar( value )
 					dst += 8
 
-					textlen += 4
+					'' pereche surogat unde wstring e pe 16 biți
+					textlen += iif( typeGetSize( FB_DATATYPE_WCHAR ) = 2, 2, 1 )
 
 				else
 
@@ -1021,7 +1025,7 @@ function hReEscapeW _
 					dst[3] = hHexChar( value )
 					dst += 4
 
-					textlen += 2
+					textlen += 1
 
 				end if
 

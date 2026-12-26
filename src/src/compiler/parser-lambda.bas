@@ -164,7 +164,7 @@ private function hCaptureLambdaHeader( byval lam as FB_LAMBDA ptr ) as integer
 	'' very APIs that motivate the feature.
 	select case lexGetToken( LAMTOK_FLAGS )
 	case FB_TK_CDECL, FB_TK_STDCALL, FB_TK_PASCAL, FB_TK_THISCALL
-		hAddTok( lam->hdrhead, lam->hdrtail, lexGetText( ), lexLineNum( ) )
+		hAddTok( lam->hdrhead, lam->hdrtail, lexGetReplayText( ), lexLineNum( ) )
 		lexSkipToken( LAMTOK_FLAGS )
 	end select
 
@@ -187,7 +187,7 @@ private function hCaptureLambdaHeader( byval lam as FB_LAMBDA ptr ) as integer
 			depth -= 1
 		end select
 
-		hAddTok( lam->hdrhead, lam->hdrtail, lexGetText( ), lexLineNum( ) )
+		hAddTok( lam->hdrhead, lam->hdrtail, lexGetReplayText( ), lexLineNum( ) )
 		lexSkipToken( LAMTOK_FLAGS )
 	loop while( depth > 0 )
 
@@ -214,7 +214,7 @@ private function hCaptureLambdaHeader( byval lam as FB_LAMBDA ptr ) as integer
 			depth -= 1
 		end select
 
-		hAddTok( lam->hdrhead, lam->hdrtail, lexGetText( ), lexLineNum( ) )
+		hAddTok( lam->hdrhead, lam->hdrtail, lexGetReplayText( ), lexLineNum( ) )
 		lexSkipToken( LAMTOK_FLAGS )
 	loop
 
@@ -306,7 +306,7 @@ private sub hRecordLamTok _
 		byref prevprevtk as integer _
 	)
 
-	hAddTok( lam->tokhead, lam->toktail, lexGetText( ), lexLineNum( ) )
+	hAddTok( lam->tokhead, lam->toktail, lexGetReplayText( ), lexLineNum( ) )
 	prevprevtk = prevtk
 	prevtk = lexGetToken( LAMTOK_FLAGS )
 	lexSkipToken( LAMTOK_FLAGS )

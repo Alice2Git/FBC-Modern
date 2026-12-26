@@ -1,0 +1,12 @@
+=== FUNCTION ===
+	error 66: Expected ']', found 'function'
+=== END OF LINE ===
+	error 66: Expected ']'
+=== ENUM constants ===
+	error 66: Expected ']', found 'one'
+	error 66: Expected ']', found 'two'
+=== field ===
+	error 66: Expected ']', found 'a'
+=== something else before the bracket ===
+	error 66: Expected ']'
+	error 66: Expected ']', found 'for'

@@ -1340,6 +1340,12 @@ sub fbCompile _
 			errReportEx( FB_ERRMSG_FILEACCESSERROR, pponlyfile, -1 )
 			exit sub
 		end if
+
+		'' un fișier Unicode rămâne Unicode, altfel literalele și-ar schimba tipul
+		env.ppfile_isutf8 = (env.inf.format <> FBFILE_FORMAT_ASCII)
+		if( env.ppfile_isutf8 ) then
+			print #env.ppfile_num, chr( &hEF, &hBB, &hBF );
+		end if
 	else
 		env.ppfile_num = 0
 	end if

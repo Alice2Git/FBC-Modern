@@ -1,3 +1,23 @@
+Version 1.20.16
+
+[fixed]
+- rtlib: STR( wstring ) with a character the Windows codepage does not have
+  returned a string of length -1, and the program crashed. Such a character is
+  '?' now, as when assigning a WSTRING to a STRING.
+- A string literal with such a character, in a Unicode source file, crashed the
+  compiler inside the body of a generic, a lambda or a STATIC FOR EACH, and with
+  -pp. The literal is now kept exactly. The -pp output is UTF-8 with a BOM if
+  the toplevel file is Unicode; otherwise such literals are written with \u.
+- SIZEOF( !"\u0219" ) counted one character too many for each \u and \U, and a
+  \U after another numeric escape could give another character.
+- A block opened by a single-line IF and not closed on that line ('if x then
+  do') is reported on that line, not as unrelated errors further down.
+- A missing ']' after an attribute no longer hides the declaration behind it.
+- Warning 55 names the result type for a call through a procedure pointer.
+  Tests: tests/string/unicode-source.bas, tests/string/str-unconvertible.bas,
+  tests/errors/single-line-if-block.bas,
+  tests/errors/attribute-missing-bracket.bas.
+
 Version 1.20.15
 
 [added]

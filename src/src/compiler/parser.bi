@@ -1330,6 +1330,7 @@ declare sub genReplayBegin _
 	)
 
 declare sub genReplayEnd( byref st as FB_PARSERSTATE )
+declare sub genCloseStmts( byval tos as any ptr )
 declare function genReplayUnwinding( ) as integer
 
 '' The name of a closure struct's call operator. Shared so the call site in

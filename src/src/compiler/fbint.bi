@@ -634,6 +634,7 @@ type FBENV
 	outf            as FBFILE                   '' destine file
 
 	ppfile_num      as integer                  '' -pp output file
+	ppfile_isutf8   as integer                  '' -pp output is UTF-8 with BOM (the toplevel file is Unicode)
 
 	'' include files
 	filenamehash    as THASH

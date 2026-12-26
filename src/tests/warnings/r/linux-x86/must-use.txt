@@ -8,3 +8,4 @@ no warnings:
 	Result of a MUST_USE type discarded, "NS.LOOKUP"
 	Result of a MUST_USE type discarded, "FB.Result( of long, string )"
 	Result of a MUST_USE type discarded, "Box( of long ).GET"
+	Result of a MUST_USE type discarded, "MARKED"

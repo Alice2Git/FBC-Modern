@@ -281,9 +281,10 @@ end sub
 '' Numele unei proceduri, pentru avertismente. O metodă e numită prin tipul ei,
 '' deci metoda unei instanțe apare ca 'OrmTable( of T ).FIND', nu cu namespace-ul
 '' intern al instanței. O instanță a unei proceduri generice are doar un nume
-'' intern: întoarce "", iar apelantul alege altceva.
+'' intern, la fel ca tipul unui pointer la procedură: întoarce "", iar apelantul
+'' alege altceva.
 function symbProcNameForWarning( byval proc as FBSYMBOL ptr ) as string
-	if( *symbGetName( proc ) = "__FBGENPROC" ) then
+	if( symbGetIsFuncPtr( proc ) orelse (*symbGetName( proc ) = "__FBGENPROC") ) then
 		return ""
 	end if
 

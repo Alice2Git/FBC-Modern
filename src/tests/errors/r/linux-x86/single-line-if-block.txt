@@ -1,0 +1,30 @@
+=== one line, closed: no error ===
+=== FOR ===
+	error 13: Expected 'NEXT'
+	error 107: NEXT without FOR
+=== DO, inside a multi-line IF ===
+	error 29: Expected 'LOOP'
+	error 32: Expected 'END IF', found 'loop'
+=== ELSE part ===
+	error 30: Expected 'WEND or END WHILE'
+	error 108: WEND or END WHILE without WHILE, found 'wend'
+=== two blocks ===
+	error 29: Expected 'LOOP'
+	error 106: LOOP without DO, found 'loop'
+	error 113: END SCOPE without SCOPE, found 'end'
+=== SELECT ===
+	error 35: Expected 'END SELECT'
+	error 111: END SELECT without SELECT, found 'end'
+=== WITH ===
+	error 60: Expected 'END WITH'
+	error 109: END WITH without WITH, found 'end'
+=== IF ===
+	error 32: Expected 'END IF'
+	error 110: END IF without IF, found 'end'
+=== STATIC IF ===
+	error 32: Expected 'END IF'
+	error 110: END IF without IF, found 'end'
+=== in a procedure ===
+	error 95: Expected 'END SCOPE'
+=== still in the main program ===
+	error 42: Variable not declared, notdeclared

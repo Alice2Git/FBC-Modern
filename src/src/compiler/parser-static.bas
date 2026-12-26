@@ -73,7 +73,7 @@ private sub hScanToken( byref sc as SCANNER )
 	sc.prevtk = tk
 
 	if( sc.record ) then
-		genAddToken( sc.head, sc.tail, lexGetText( ), lexLineNum( ) )
+		genAddToken( sc.head, sc.tail, lexGetReplayText( ), lexLineNum( ) )
 	end if
 	lexSkipToken( SCAN_FLAGS )
 end sub

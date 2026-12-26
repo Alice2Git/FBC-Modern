@@ -46,7 +46,7 @@ ssize_t fb_wstr_ConvToA(char *dst, ssize_t dst_chars, const FB_WCHAR *src)
 		if (c == 0)
 			break;
 		if (c > 127) {
-			if (c >= UTF16_SUR_HIGH_START && c <= UTF16_SUR_HIGH_END)
+			if (c >= UTF16_SUR_HIGH_START && c <= UTF16_SUR_HIGH_END && *src != 0)
 				src++;
 			c = '?';
 		}
@@ -78,6 +78,11 @@ FBCALL FBSTRING *fb_WstrToStr( const FB_WCHAR *src )
     chars = fb_wstr_Len( src );
 #else
     chars = wcstombs( NULL, src, 0 );
+
+    /* un caracter din afara codepage-ului: fb_wstr_ConvToA() scrie atunci cel
+       mult un octet pentru fiecare FB_WCHAR ('?' pentru cele care nu încap) */
+    if( chars < 0 )
+        chars = fb_wstr_Len( src );
 #endif
     if( chars == 0 )
         return &__fb_ctx.null_desc;
@@ -86,7 +91,8 @@ FBCALL FBSTRING *fb_WstrToStr( const FB_WCHAR *src )
     if( dst == NULL )
         return &__fb_ctx.null_desc;
 
-    fb_wstr_ConvToA( dst->data, chars, src );
+    /* o pereche surogat dă un singur '?', deci textul poate ieși mai scurt */
+    fb_hStrSetLength( dst, fb_wstr_ConvToA( dst->data, chars, src ) );
 
     return dst;
 }

@@ -46,8 +46,8 @@ function run_tests() {
 		case $i in
 		*-lines.bas)
 			$FBC -maxerr inf -target $fbtarget $i -r -m $withoutext 2>&1 | \
-				sed -e 's,^.*/\([^/]*\.\(bas\|bi\)([0-9]*)\),\1,' \
-				    -e 's,from .*/\([^/]*\.\(bas\|bi\)([0-9]*)\),from \1,' > \
+				sed -e 's,^.*[/\\]\([^/\\]*\.\(bas\|bi\)([0-9]*)\),\1,' \
+				    -e 's,from .*[/\\]\([^/\\]*\.\(bas\|bi\)([0-9]*)\),from \1,' > \
 				$txtdir/$withoutext.txt
 			;;
 		*)

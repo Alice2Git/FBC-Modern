@@ -413,6 +413,22 @@ sub genReplayEnd( byref st as FB_PARSERSTATE )
 	genRestoreState( st )
 end sub
 
+'' După o eroare: închide blocurile deschise deasupra lui 'tos' (un nod din
+'' parser.stmt.stk), ca și cum sfârșitul lor ar fi scris aici.
+sub genCloseStmts( byval tos as any ptr )
+	dim as FB_PARSERSTATE st
+	genReplayBegin( st, "", lexLineNum( ), NULL )
+	st.stmttos = tos
+	hReplayUnwind( st )
+
+	'' blocurile s-au închis de-adevăratelea, deci starea nu revine la ele
+	st.scope     = parser.scope
+	st.currblock = parser.currblock
+	st.astblock  = ast.currblock
+	st.stmtcnt   = parser.stmt.cnt
+	genReplayEnd( st )
+end sub
+
 '' Un generic [deprecated] se poate folosi pe el însuși, sau alt cod vechi, fără
 '' avertismente.  De chemat după genReplayBegin( ), care pornește de la 0;
 '' genReplayEnd( ) pune la loc valoarea dinainte.

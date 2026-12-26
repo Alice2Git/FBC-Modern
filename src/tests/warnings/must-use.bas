@@ -105,3 +105,6 @@ NS.Lookup( )
 FB.Ok( of long, string )( 1 )
 dim as Box( of long ) bx
 bx.Get( )
+'' printr-un pointer la procedură, numele e al tipului
+dim pmarked as function( ) as Marked = @GetMarked
+pmarked( )

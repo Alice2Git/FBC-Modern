@@ -472,6 +472,28 @@ sub cAttribTypeDecl _
 	hSkipStmt( )
 end sub
 
+'' După un ']' care lipsește: urmează declarația?
+private function hAtDeclStart( ) as integer
+	dim as integer nexttk = lexGetLookAhead( 1 )
+
+	if( lexGetToken( ) = FB_TK_EOL ) then
+		return TRUE
+	end if
+
+	select case lexGetClass( )
+	case FB_TKCLASS_KEYWORD, FB_TKCLASS_QUIRKWD
+		function = (nexttk <> CHAR_RBRACKET)
+
+	case FB_TKCLASS_IDENTIFIER
+		'' un câmp sau o valoare de ENUM
+		select case nexttk
+		case FB_TK_AS, FB_TK_ASSIGN, CHAR_COMMA, FB_TK_EOL, FB_TK_EOF, _
+		     FB_TK_STMTSEP, FB_TK_COMMENT, FB_TK_REM
+			function = TRUE
+		end select
+	end select
+end function
+
 '' ('[' Attrib (',' Attrib)* ']' EOL*)+
 ''
 '' La intrare tokenul curent e '['. La ieșire e primul token al declarației, care
@@ -506,7 +528,11 @@ function cAttribList( ) as FB_ATTRIB ptr
 		'' ']'
 		if( hMatch( CHAR_RBRACKET ) = FALSE ) then
 			errReport( FB_ERRMSG_EXPECTEDRBRACKET )
-			hSkipUntil( CHAR_RBRACKET, TRUE )
+			'' error recovery: '[must_use function F( )' continuă cu declarația,
+			'' '[must_use 5] function F( )' sare peste ce e în plus
+			if( hAtDeclStart( ) = FALSE ) then
+				hSkipUntil( CHAR_RBRACKET, TRUE )
+			end if
 		end if
 
 		'' declarația poate începe pe alt rând

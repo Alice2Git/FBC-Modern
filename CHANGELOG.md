@@ -5,6 +5,28 @@ Versiunea FBC-Modern e în `src/src/compiler/fb.bi` (`FB_VER_MAJOR` / `FB_VER_MI
 Lista completă, în engleză, e în `src/changelog.txt`. Compilatoarele gata făcute din `toolchains/`
 arată versiunea cu care au fost reconstruite ultima dată.
 
+## 1.20.16 — 2026-12-26
+
+Reparat
+- `str( w )`, cu un WSTRING care are un caracter din afara codepage-ului Windows (de exemplu „ș” pe 1252), întorcea
+  un șir de lungime -1, iar programul cădea. Acum caracterul devine `?`, ca la atribuirea `s = w`. Reparația e în
+  runtime, deci contează pentru orice program.
+- Un literal cu un astfel de caracter, într-un fișier UTF-8 cu BOM:
+  - în corpul unui generic, lambda sau `static for each` făcea compilatorul să cadă; acum ajunge în program exact cum
+    e scris;
+  - la fel cu `-pp`. Rezultatul e acum UTF-8 cu BOM când fișierul principal e Unicode; altfel literalele Unicode apar
+    ca `!"\u0219"`.
+- `sizeof( !"\u0219" )` număra un caracter în plus pentru fiecare `\u` și `\U`, iar `\U` după un alt escape numeric putea
+  da alt caracter.
+- Un bloc deschis într-un `if` pe un singur rând (`if x then do`) și neînchis pe rândul acela dădea erori pe rânduri
+  fără legătură. Acum eroarea e pe rândul lui și spune ce lipsește.
+- Un `]` uitat după un atribut nu mai ascunde declarația de după el: o eroare, nu patru.
+- Avertismentul 55, la un apel printr-un pointer la procedură, arată tipul rezultatului, nu un nume intern.
+
+Teste: `src/tests/string/unicode-source.bas`, `src/tests/string/str-unconvertible.bas`,
+`src/tests/errors/single-line-if-block.bas`, `src/tests/errors/attribute-missing-bracket.bas`. `src/tests/errors/test.sh`
+nu mai lasă calea Windows în `generic-body-lines.txt`.
+
 ## 1.20.15 — 2026-12-26
 
 Adăugat

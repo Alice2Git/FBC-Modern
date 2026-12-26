@@ -8,11 +8,23 @@
 #include once "parser.bi"
 #include once "ast.bi"
 
+'' Un bloc deschis de instrucțiunea unui IF pe un singur rând ('if x then do')
+'' trebuie închis tot pe rândul acela. Altfel ar rămâne pe stivă deasupra IF-ului,
+'' iar cCompStmtPop( ) ar scoate blocul în locul lui.
+private sub hCheckOpenBlock( byval iftos as any ptr )
+	if( parser.stmt.stk.tos <> iftos ) then
+		cCompStmtCheck( )
+		genCloseStmts( iftos )
+	end if
+end sub
+
 '':::::
 ''SingleIfStatement=  !(COMMENT|NEWLINE|STATSEP) NUM_LIT | Statement*)
 ''                    (ELSE NUM_LIT | Statement*)?
 ''
 private sub hIfSingleLine(byval stk as FB_CMPSTMTSTK ptr)
+	dim as any ptr iftos = parser.stmt.stk.tos
+
 	'' NUM_LIT | Statement*
 	if( lexGetClass( ) = FB_TKCLASS_NUMLITERAL ) then
 		dim as FBSYMBOL ptr l = symbLookupByNameAndClass _
@@ -32,6 +44,7 @@ private sub hIfSingleLine(byval stk as FB_CMPSTMTSTK ptr)
 		astAdd( astNewBRANCH( AST_OP_JMP, l ) )
 	else
 		cStatement()
+		hCheckOpenBlock( iftos )
 	end if
 
 	'' (ELSE Statement*)?
@@ -74,6 +87,7 @@ private sub hIfSingleLine(byval stk as FB_CMPSTMTSTK ptr)
 
 			'' Statement
 			cStatement()
+			hCheckOpenBlock( iftos )
 		end if
 
 		'' emit end label

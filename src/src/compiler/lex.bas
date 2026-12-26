@@ -2315,10 +2315,159 @@ private sub hMoveKDown( ) static
 
 end sub
 
-private function lexGetStrLitText( byval tk as integer ) as string
+'' ---- literale Unicode în text pe un octet ----
+''
+'' lexGetText( ) trece un literal WSTRING prin codepage, unde multe caractere nu
+'' există. Corpurile capturate și -pp au nevoie de literalul exact.
+
+private function hIsAscii overload( byval w as const wstring ptr ) as integer
+	dim as integer i = 0
+	while( (*w)[i] <> 0 )
+		if( (*w)[i] > 127 ) then
+			return FALSE
+		end if
+		i += 1
+	wend
+	function = TRUE
+end function
+
+private function hIsAscii( byref s as const string ) as integer
+	for i as integer = 0 to len( s ) - 1
+		if( s[i] > 127 ) then
+			return FALSE
+		end if
+	next
+	function = TRUE
+end function
+
+'' Codepoint-ul de la poziția 'i', care trece mai departe.
+private function hNextCodePoint( byval w as const wstring ptr, byref i as integer ) as ulong
+	dim as ulong c = (*w)[i]
+	i += 1
+
+	if( (c >= &hD800ul) and (c <= &hDBFFul) ) then
+		dim as ulong low = (*w)[i]
+		if( (low >= &hDC00ul) and (low <= &hDFFFul) ) then
+			i += 1
+			c = &h10000ul + ((c - &hD800ul) shl 10) + (low - &hDC00ul)
+		end if
+	end if
+
+	function = c
+end function
+
+private function hWstrToUtf8( byval w as const wstring ptr ) as string
+	dim as string res
+	dim as integer i = 0
+
+	while( (*w)[i] <> 0 )
+		dim as ulong c = hNextCodePoint( w, i )
+
+		if( c < &h80ul ) then
+			res += chr( c )
+		elseif( c < &h800ul ) then
+			res += chr( &hC0 or (c shr 6), &h80 or (c and &h3F) )
+		elseif( c < &h10000ul ) then
+			res += chr( &hE0 or (c shr 12), &h80 or ((c shr 6) and &h3F), &h80 or (c and &h3F) )
+		else
+			res += chr( &hF0 or (c shr 18), &h80 or ((c shr 12) and &h3F), _
+			            &h80 or ((c shr 6) and &h3F), &h80 or (c and &h3F) )
+		end if
+	wend
+
+	function = res
+end function
+
+'' Literalul 'w' scris doar cu ASCII, cu ghilimele:  "aș\b"  ->  !"a\u0219\\b"
+''
+'' Un astfel de literal e WSTRING în orice fișier. Unul lung e împărțit în mai
+'' multe literale alăturate, care se unesc la loc: escape-urile l-ar face să
+'' treacă de FB_MAXLITLEN.
+private function hWstrLitToAscii _
+	( _
+		byval w as const wstring ptr, _
+		byval tk as integer, _
+		byval hasquotes as integer _
+	) as string
+
+	dim as string res = "!"""
+	dim as integer i = 0, partlen = 0
+
+	if( hasquotes ) then
+		'' prefixul ('!' sau '$') și ghilimelele de la început
+		if( (*w)[0] <> CHAR_QUOTE ) then
+			i += 1
+		end if
+		i += 1
+	end if
+
+	while( (*w)[i] <> 0 )
+		dim as string part
+		dim as ulong c = hNextCodePoint( w, i )
+
+		select case c
+		case CHAR_QUOTE
+			if( hasquotes ) then
+				'' ghilimelele de la sfârșit?
+				if( (*w)[i] <> CHAR_QUOTE ) then
+					exit while
+				end if
+				i += 1
+			end if
+			part = """"""
+
+		case CHAR_RSLASH
+			part = "\"
+			if( tk <> FB_TK_STRLIT_ESC ) then
+				part += "\"
+			elseif( ((*w)[i] <> 0) and ((*w)[i] < 128) ) then
+				'' '\' și caracterul de după el rămân împreună
+				part += chr( (*w)[i] )
+				i += 1
+			end if
+
+		case is < 128
+			part = chr( c )
+
+		case is < &h10000ul
+			part = $"\u" + hex( c, 4 )
+
+		case else
+			part = $"\U" + hex( c, 8 )
+		end select
+
+		'' doar înaintea unui escape, ca o secvență numerică să nu se rupă în
+		'' două; marja lasă loc și textului simplu de după el
+		if( (partlen > FB_MAXLITLEN \ 2) andalso (part[0] = CHAR_RSLASH) ) then
+			res += """ !"""
+			partlen = 0
+		end if
+
+		res += part
+		partlen += len( part )
+	wend
+
+	function = res + """"
+end function
+
+'' Textul tokenului curent, așa cum trebuie păstrat într-un corp capturat.
+function lexGetReplayText( ) as zstring ptr
+	static as string res
+
+	if( (lexGetClass( ) = FB_TKCLASS_STRLITERAL) andalso (lexGetType( ) = FB_DATATYPE_WCHAR) ) then
+		if( hIsAscii( lexGetTextW( ) ) = FALSE ) then
+			res = hWstrLitToAscii( lexGetTextW( ), lexGetToken( ), TRUE )
+			return strptr( res )
+		end if
+	end if
+
+	function = lexGetText( )
+end function
+
+private function lexGetStrLitText( byref text as const string, byval tk as integer ) as string
 	dim as string s
 	dim as integer is_escaped = any, saw_backslash = any
-	dim as ubyte ptr p = any
+	dim as const ubyte ptr p = any
 
 	select case( tk )
 	case FB_TK_STRLIT
@@ -2340,7 +2489,10 @@ private function lexGetStrLitText( byval tk as integer ) as string
 	'' And \" shouldn't be turned into \"" in the -pp output...
 
 	saw_backslash = FALSE
-	p = lexGetText( )
+	p = strptr( text )
+	if( p = NULL ) then
+		return s + """"
+	end if
 	do
 		select case( *p )
 		case 0
@@ -2406,18 +2558,43 @@ sub lexPPOnlyEmitToken( )
 	case FB_TK_STRLIT, FB_TK_STRLIT_ESC, FB_TK_STRLIT_NOESC
 		'' a captured body (generic, lambda, STATIC FOR EACH): the text already
 		'' is the literal as written, quotes and all
-		if( lex.ctx->head->hasquotes ) then
-			pponly_ln += *lexGetText( )
+		dim as integer hasquotes = lex.ctx->head->hasquotes
+		dim as integer iswstr = (lexGetType( ) = FB_DATATYPE_WCHAR)
+		dim as string s
+
+		if( iswstr andalso (hIsAscii( lexGetTextW( ) ) = FALSE) ) then
+			if( env.ppfile_isutf8 = FALSE ) then
+				'' dintr-un fișier Unicode inclus într-unul care nu e
+				pponly_ln += hWstrLitToAscii( lexGetTextW( ), lexGetToken( ), hasquotes )
+				exit sub
+			end if
+			s = hWstrToUtf8( lexGetTextW( ) )
 		else
-			pponly_ln += lexGetStrLitText( lexGetToken( ) )
+			s = *lexGetText( )
 		end if
+
+		if( hasquotes = FALSE ) then
+			s = lexGetStrLitText( s, lexGetToken( ) )
+		end if
+
+		if( iswstr ) then
+			pponly_ln += s
+		else
+			lexPPOnlyEmitText( s )
+		end if
+
 	case else
-		pponly_ln += *lexGetText( )
+		lexPPOnlyEmitText( *lexGetText( ) )
 	end select
 end sub
 
+'' 's' e în codepage-ul sistemului
 sub lexPPOnlyEmitText( byref s as string )
-	pponly_ln += s
+	if( env.ppfile_isutf8 andalso (hIsAscii( s ) = FALSE) ) then
+		pponly_ln += hWstrToUtf8( wstr( s ) )
+	else
+		pponly_ln += s
+	end if
 end sub
 
 sub lexSkipToken( byval flags as LEXCHECK )
