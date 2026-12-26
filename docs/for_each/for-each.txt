@@ -51,6 +51,9 @@ WHAT CAN BE WALKED
   Fixed array        any lbound; the element type is the array's
   Dynamic array      lbound/ubound read once at loop entry; an unallocated
                      array iterates zero times
+  Array field        fixed or dynamic, written with empty parentheses:
+                     'for each x in obj.items( )'. The object is evaluated
+                     once; a temporary object lives until the loop ends
   var-len STRING     one BYTE per iteration, not one character
   Any type satisfying the RFC-0002 iterator protocol -- it has
                      GetIterator( ) returning a type with IsValid( ),

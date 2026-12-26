@@ -1,3 +1,18 @@
+Version 1.20.18
+
+[fixed]
+- gas64: 'cast( Base, x ).field', with x a local variable of a type derived from
+  Base, did not assemble ("Converting struct to datatype not handled 01").
+- 'cast( Base, f( ) ).field', with f returning a derived type by value, read
+  unrelated memory with -gen gcc, did not assemble with gas64 and crashed the
+  32bit compiler with gas.
+- FOR EACH over an array that is a field of an object, 'for each e in x.items( )',
+  gave invalid C code with -gen gcc, and wrong values or a crash with gas64.
+- FOR EACH over an element of an array ('for each c in names( 1 )', with names( )
+  as STRING) walked the array or gave error 58, not the element.
+  Tests: tests/structs/cast-base-field.bas,
+  tests/compound/foreach-field-array.bas.
+
 Version 1.20.17
 
 [added]

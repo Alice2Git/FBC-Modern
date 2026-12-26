@@ -75,6 +75,19 @@ function astNewDEREF _
 					l = t
 				wend
 
+				'' '*@cast( Base, x )': the cast converts nothing, it only gave x the
+				'' type of its base.  Left in place, the retyping below would turn it
+				'' into a conversion of the UDT to the type of the field accessed
+				'' through it, which gas64 cannot emit.
+				while( n->class = AST_NODECLASS_CONV )
+					if( n->cast.doconv orelse (typeGetDtAndPtrOnly( n->dtype ) <> FB_DATATYPE_STRUCT) ) then
+						exit while
+					end if
+					t = n->l
+					astDelNode( n )
+					n = t
+				wend
+
 				astSetType( n, dtype, subtype )
 				return n
 			end if

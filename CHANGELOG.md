@@ -5,6 +5,21 @@ Versiunea FBC-Modern e în `src/src/compiler/fb.bi` (`FB_VER_MAJOR` / `FB_VER_MI
 Lista completă, în engleză, e în `src/changelog.txt`. Compilatoarele gata făcute din `toolchains/`
 arată versiunea cu care au fost reconstruite ultima dată.
 
+## 1.20.18 — 2026-12-26
+
+Reparat
+- gas64: `cast( Baza, x ).camp`, cu `x` variabilă locală de un tip derivat din `Baza`, nu se asambla („Converting struct
+  to datatype not handled 01”).
+- `cast( Baza, f( ) ).camp`, cu `f` care întoarce prin valoare un tip derivat: pe gcc citea în tăcere altă memorie, pe
+  gas64 nu se asambla, iar pe 32 de biți cu gas cădea compilatorul.
+- `for each e in x.elemente( )`, peste un tablou care e câmp al unui obiect: pe gcc dădea cod C greșit, iar pe gas64
+  valori greșite sau cădere la rulare. Merge pentru tablouri fixe și dinamice, cu `byref`, prin pointer, în `with`, în
+  metode. Obiectul se evaluează o singură dată.
+- `for each c in nume( 1 )`, cu `nume( )` tablou de STRING, parcurge acum elementul; înainte lua tot tabloul sau dădea
+  error 58.
+
+Teste: `src/tests/structs/cast-base-field.bas`, `src/tests/compound/foreach-field-array.bas`.
+
 ## 1.20.17 — 2026-12-26
 
 Adăugat

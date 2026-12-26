@@ -472,8 +472,8 @@ Documentația pentru utilizator e în `reflection.txt`. Codul e aproape tot în 
 - **În plus față de propunere:** `f.IsConst`.
 - **Două câmpuri cu același nume**, unul în bază și unul în tipul derivat, rămân distincte la `fieldsof( T, base )`.
 - **Atributele de user** nu se pun pe un alias (`type A as B`), pe proceduri sau pe câmpuri `static`: error 360.
-- **`for each e in fieldof( x, f )`** nu merge, pentru că nici `for each e in x.camp` nu merge azi (error 73). Un tablou
-  se parcurge cu `lbound` / `ubound`.
+- **Un tablou se parcurge cu paranteze goale**, `for each e in fieldof( x, f )( )`, ca `for each e in x.camp( )`, de la
+  1.20.18. Fără ele e error 73, ca la `x.camp`.
 
 Măsurat pe copii ale depozitelor, 2026-12-26. `IniLoadInto` și `IniStore` au fost scrise pe o copie a lui IniFilesKit;
 depozitele nu s-au schimbat.

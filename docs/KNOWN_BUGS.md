@@ -21,6 +21,8 @@ dreptul lui, pe linux-x86_64, cu toolchain-ul `toolchains/fbc-modern-linux` de l
 | 13 | fbc crapă după eroarea 276 (cast non-const pe un UDT const dat unui parametru `string`) | mică (doar pe cod greșit) | **reparat** în sursă și în compilatoarele Windows |
 | 14 | gas64: registre rămase ocupate după o procedură se amestecă în procedurile următoare | **mare** (crash / date greșite) | **reparat** în sursă și în compilatoarele Windows |
 | 15 | `-mt` pe Windows: runtime-ul punea `GetLastError` pe 0 | medie (cod de eroare pierdut) | **reparat** în sursă și în `libfbmt.a` Windows |
+| 16 | `cast( Baza, x ).camp`: nu se asambla pe gas64; cu `x` rezultatul unei funcții, gcc citea altă memorie | **mare** (date greșite, fără avertisment) | **reparat** în sursă și în compilatoarele Windows (1.20.18) |
+| 17 | `for each e in x.elemente( )`, peste un câmp tablou: cod C greșit pe gcc, valori greșite sau crash pe gas64 | **mare** (date greșite, fără avertisment) | **reparat** în sursă și în compilatoarele Windows (1.20.18) |
 | 10 | `boolean` **const**: `-gen gcc` dă NOT pe biți (`not true` = `true`) și `true` → 1; gas/gas64 stochează `true` ca 255 | **mare** (date greșite, fără avertisment) | **reparat** în sursă și în compilatoarele Windows; `fbc` Linux nereconstruit încă |
 
 Nu sunt bug-uri, dar merită știute: `ThreadDetach` cere `#include "fbthread.bi"`; `command()` e gol

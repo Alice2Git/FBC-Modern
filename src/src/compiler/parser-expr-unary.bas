@@ -424,6 +424,15 @@ private function hCast( byval options as AST_CONVOPT ) as ASTNODE ptr
 
 		'' error recovery: create a fake node
 		expr = astNewCONSTz( dtype, subtype )
+
+	'' 'cast( Base, f( ) )', with f returning a UDT by value: the cast converts
+	'' nothing, but it hides the CALL from whoever comes next ('.field', WITH),
+	'' and they would use the result without storing it in a temporary first
+	elseif( (expr->class = AST_NODECLASS_CONV) andalso _
+	        (typeGetDtAndPtrOnly( expr->dtype ) = FB_DATATYPE_STRUCT) ) then
+		if( astIsCALL( expr->l ) ) then
+			expr->l = astBuildCallResultUdt( expr->l )
+		end if
 	end if
 
 	'' ')'

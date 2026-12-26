@@ -1329,10 +1329,11 @@ sub cForEachStmtBegin( )
 	dim as FBSYMBOL ptr ssubtype = astGetSubtype( srcexpr )
 	dim as FBSYMBOL ptr ssym = astGetSymbol( srcexpr )
 
-	'' re-check on the symbol the expression actually produced
+	'' re-check on what the expression actually produced: the whole array, not one
+	'' of its elements ('x.names( 1 )'), whose symbol is the array too
 	isarray = FALSE
 	if( ssym <> NULL ) then
-		isarray = symbIsArray( ssym )
+		isarray = astIsNIDXARRAY( srcexpr ) andalso symbIsArray( ssym )
 	end if
 
 	dim as FB_CMPSTMTSTK ptr stk = any
@@ -1361,8 +1362,33 @@ sub cForEachStmtBegin( )
 			end if
 		end if
 
+		'' An array FIELD has no variable of its own: it is found through the
+		'' object, and the object expression can be a call.  Its address is taken
+		'' once, here, and everything below goes through that pointer.
+		dim as FBSYMBOL ptr fldptr = NULL
+		dim as integer arrdtype = symbGetFullType( ssym )
+
+		if( symbIsField( ssym ) ) then
+			dim as ASTNODE ptr fldexpr = srcexpr->l
+			astDelNode( srcexpr )
+
+			'' the field is as constant as the object it is in
+			arrdtype = astGetFullType( fldexpr )
+
+			'' an object returned by value lives as long as the loop, see below
+			if( outerscopenode <> NULL ) then
+				dim as ASTNODE ptr tempdecls = hExtendTempLifeTime( outerscopenode->sym )
+				if( tempdecls <> NULL ) then
+					astAdd( tempdecls )
+				end if
+			end if
+
+			fldptr = hStoreTemp( typeAddrOf( arrdtype ), symbGetSubtype( ssym ), astNewADDROF( fldexpr ) )
+			srcexpr = astNewNIDXARRAY( astNewFIELD( astNewDEREF( astNewVAR( fldptr ) ), ssym ) )
+		end if
+
 		if( haselmtype = FALSE ) then
-			edtype = symbGetFullType( ssym )
+			edtype = arrdtype
 			esubtype = symbGetSubtype( ssym )
 		end if
 
@@ -1413,7 +1439,23 @@ sub cForEachStmtBegin( )
 		dim as ASTNODE ptr ofs = astNewBOP( AST_OP_MUL, astNewVAR( isym ), _
 		                                    astNewCONSTi( symbGetSizeOf( ssym ) ) )
 
-		if( symbGetIsDynamic( ssym ) ) then
+		if( fldptr <> NULL ) then
+			'' the same shapes as in hFieldAccess; a dynamic array field starts with
+			'' its descriptor
+			elmexpr = astNewVAR( fldptr )
+
+			if( symbGetIsDynamic( ssym ) ) then
+				elmexpr = astNewBOP( AST_OP_ADD, elmexpr, astNewCONSTi( symb.fbarray_data ) )
+				elmexpr = astNewCONV( typeMultAddrOf( arrdtype, 2 ), symbGetSubtype( ssym ), elmexpr, _
+				                      AST_CONVOPT_DONTCHKPTR or AST_CONVOPT_DONTWARNCONST )
+				elmexpr = astNewDEREF( elmexpr )
+			else
+				elmexpr = astNewBOP( AST_OP_ADD, elmexpr, astNewCONSTi( symbGetArrayDiff( ssym ) ) )
+			end if
+
+			elmexpr = astNewDEREF( astNewBOP( AST_OP_ADD, elmexpr, ofs ) )
+
+		elseif( symbGetIsDynamic( ssym ) ) then
 			dim as ASTNODE ptr descexpr = any
 
 			if( symbIsParamVarBydesc( ssym ) ) then
@@ -1428,7 +1470,9 @@ sub cForEachStmtBegin( )
 			                 astBuildDerefAddrOf( descexpr, symb.fbarray_data, FB_DATATYPE_INTEGER, NULL ) )
 		end if
 
-		elmexpr = astNewIDX( astNewVAR( ssym ), ofs )
+		if( fldptr = NULL ) then
+			elmexpr = astNewIDX( astNewVAR( ssym ), ofs )
+		end if
 
 		astDelTree( srcexpr )
 
